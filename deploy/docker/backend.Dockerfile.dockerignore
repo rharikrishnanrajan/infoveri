@@ -1,0 +1,30 @@
+# BuildKit per-Dockerfile ignore for backend.Dockerfile.
+# Build context is the repository root; only backend/ is needed.
+# Everything else is excluded, then backend/ is re-included.
+
+# Ignore everything by default.
+*
+
+# Re-include only the backend directory and everything under it.
+!backend/
+!backend/**
+
+# Within backend, exclude build output and IDE/temp artifacts.
+backend/target/
+backend/**/target/
+backend/.mvn/timing.properties
+backend/**/*.iml
+backend/**/*.ipr
+backend/**/*.iws
+backend/.idea/
+backend/**/*.swp
+backend/**/*.swo
+backend/**/*~
+backend/HS_ERR_PID*.log
+backend/hs_err_pid*.log
+backend/logs/
+backend/*.log
+backend/tmp/
+backend/temp/
+backend/*.tmp
+backend/*.temp

@@ -1,0 +1,31 @@
+# ===================================================================
+# Infoveri root .dockerignore (baseline for Docker without BuildKit)
+# When BuildKit is enabled (DOCKER_BUILDKIT=1, recommended in Jenkins),
+# the per-Dockerfile ignore files in deploy/docker/ take precedence.
+# ===================================================================
+
+# Secrets and environment
+.env*
+!.env.example
+
+# Git
+.git
+
+# Build output (all languages)
+**/node_modules
+**/target
+**/dist
+**/build
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/

@@ -1,0 +1,21 @@
+# BuildKit per-Dockerfile ignore for frontend.Dockerfile.
+# Build context is the repository root; only frontend/ and legal/ are needed.
+
+# Ignore everything by default.
+*
+
+# Re-include only frontend/ and legal/ and everything under them.
+!frontend/
+!frontend/**
+!legal/
+!legal/**
+
+# Exclude build output, dependencies, and env files.
+frontend/node_modules/
+frontend/**/node_modules/
+frontend/dist/
+frontend/**/dist/
+.env*
+frontend/.env*
+frontend/.env.local
+frontend/.env.*.local
