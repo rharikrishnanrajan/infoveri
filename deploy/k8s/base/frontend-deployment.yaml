@@ -1,0 +1,92 @@
+# ===================================================================
+# Infoveri Frontend Deployment (`infoveri-frontend`)
+# 2 replicas, nginx-unprivileged on port 8080, probe on /healthz,
+# hardened security context, emptyDir volumes for nginx writable paths.
+# ===================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infoveri-frontend
+  namespace: webapps
+  labels:
+    app: infoveri-frontend
+    app.kubernetes.io/name: infoveri-frontend
+    app.kubernetes.io/part-of: infoveri
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: infoveri-frontend
+  template:
+    metadata:
+      labels:
+        app: infoveri-frontend
+        app.kubernetes.io/name: infoveri-frontend
+        app.kubernetes.io/part-of: infoveri
+    spec:
+      terminationGracePeriodSeconds: 15
+      # uid/gid match the `nginx` user in nginxinc/nginx-unprivileged.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: infoveri-frontend:0.0.0-placeholder
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Small footprint: static files only.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            # nginx-unprivileged writes its pid and temp paths under /tmp.
+            - name: tmp
+              mountPath: /tmp
+            # Cache directory owned by nginx in the image.
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: nginx-cache
+          emptyDir:
+            sizeLimit: 64Mi

@@ -1,0 +1,34 @@
+# Infoveri Frontend Service (ClusterIP, port 80 -> 8080)
+# The ALB target group for this Service checks /healthz (nginx, returns 200).
+# Service-level annotations override the Ingress-level health check.
+#
+# Quick-demo fallback: if you have no AWS Load Balancer Controller / ACM
+# certificate yet, you can temporarily change `type:` below to `LoadBalancer`
+# (EKS provisions an ELB for the frontend; the backend is exposed separately,
+# so configure CORS and APP_FRONTEND_URL accordingly). For that mode change
+# the service annotations to the NLB-style ones, for example:
+#   service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+#   service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol: http
+#   service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: /healthz
+# See the comment block in deploy/k8s/overlays/prod/ingress.yaml for caveats.
+apiVersion: v1
+kind: Service
+metadata:
+  name: infoveri-frontend
+  namespace: webapps
+  labels:
+    app: infoveri-frontend
+    app.kubernetes.io/part-of: infoveri
+  annotations:
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/success-codes: "200"
+spec:
+  type: ClusterIP
+  selector:
+    app: infoveri-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP

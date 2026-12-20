@@ -1,0 +1,120 @@
+# ===================================================================
+# OPTIONAL NetworkPolicies for the `webapps` namespace.
+# NOT enabled by default and NOT referenced by the Kustomize overlay.
+#
+# Why it is optional / off by default:
+#   - The EKS setup uses Supabase (external Postgres session pooler +
+#     Storage API) and SMTP over the public internet. Their IPs are
+#     external and can change, and Kubernetes NetworkPolicy has no DNS
+#     name selector - only CIDRs / selectors. A default-deny egress
+#     policy would block database, storage and email until every
+#     destination CIDR (Supabase pooler, Supabase storage, SMTP host)
+#     and cluster DNS are explicitly allowed.
+#   - The Ingress is an AWS ALB with target-type ip: there is no in-cluster
+#     ingress-controller pod to allow. ALB traffic reaches pod IPs directly,
+#     and depending on listener/target settings the observed source IP may
+#     be the ALB node or the original client, so a simple "allow the ingress
+#     pod" rule cannot be written; you must allow the exact source CIDRs
+#     (ALB subnets / client ranges) and verify it in a non-production
+#     namespace first.
+#   - Prometheus scraping also needs an explicit ingress allowance.
+#   - ALB target-group health checks come from the ALB too; if they are
+#     blocked, targets go unhealthy and the site returns 502/503.
+#
+# Enable only after replacing the CHANGE_ME CIDRs with the real values
+# and verifying DNS, Supabase and SMTP still work. To enable, add this
+# file to `resources:` in deploy/k8s/overlays/prod/kustomization.yaml.
+# ===================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: infoveri-default-deny
+  namespace: webapps
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Allow the AWS ALB (target-type ip) and Prometheus to reach the pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: infoveri-allow-ingress
+  namespace: webapps
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - infoveri-backend
+          - infoveri-frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    # CHANGE_ME: source CIDRs that reach the pods (ALB subnets / nodes, and
+    # client ranges if client IPs are preserved). Prefer testing in a
+    # non-production namespace before enabling default-deny in production.
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/16
+      ports:
+        - protocol: TCP
+          port: 8080
+    # CHANGE_ME: Prometheus pod selector / namespace.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# Allow DNS and outbound HTTPS / Supabase pooler / SMTP.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: infoveri-allow-egress
+  namespace: webapps
+spec:
+  podSelector:
+    matchLabels:
+      app: infoveri-backend
+  policyTypes:
+    - Egress
+  egress:
+    # Cluster DNS (CoreDNS in kube-system).
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # HTTPS to Supabase Storage / API and other TLS endpoints (443).
+    - ports:
+        - protocol: TCP
+          port: 443
+    # CHANGE_ME: Supabase session pooler CIDR(s) on the Postgres port
+    # (e.g. 6543 for the transaction/session pooler or 5432).
+    - to:
+        - ipBlock:
+            cidr: CHANGE_ME_SUPABASE_POOLER_CIDR
+      ports:
+        - protocol: TCP
+          port: 6543
+        - protocol: TCP
+          port: 5432
+    # CHANGE_ME: SMTP submission port(s) to the mail relay CIDR.
+    - to:
+        - ipBlock:
+            cidr: CHANGE_ME_SMTP_CIDR
+      ports:
+        - protocol: TCP
+          port: 587
+        - protocol: TCP
+          port: 465

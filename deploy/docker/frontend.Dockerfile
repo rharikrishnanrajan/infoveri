@@ -19,9 +19,13 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 
-# Copy app sources and legal pages (Terms/Privacy served from /public/legal).
+# Copy app sources.
 COPY frontend/ .
-COPY legal/ ./public/legal/
+
+# Copy legal pages to the repo-root location that the frontend's
+# sync-legal script reads from (../legal relative to frontend/), so the
+# prebuild step copies them into public/legal/ (Terms/Privacy pages).
+COPY legal/ /legal/
 
 # Production build (prebuild runs sync-legal, then vite build).
 RUN npm run build

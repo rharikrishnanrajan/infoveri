@@ -1,0 +1,24 @@
+# Infoveri Backend HorizontalPodAutoscaler (2 to 4 replicas, 70% CPU)
+# Requires metrics-server in the cluster.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: infoveri-backend
+  namespace: webapps
+  labels:
+    app: infoveri-backend
+    app.kubernetes.io/part-of: infoveri
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: infoveri-backend
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

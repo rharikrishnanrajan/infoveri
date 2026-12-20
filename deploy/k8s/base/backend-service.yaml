@@ -1,0 +1,25 @@
+# Infoveri Backend Service (ClusterIP, port 80 -> 8080)
+# The ALB target group for this Service checks /actuator/health (Spring Boot
+# actuator health, public per the API contract). Service-level annotations
+# override the Ingress-level health check for this backend only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: infoveri-backend
+  namespace: webapps
+  labels:
+    app: infoveri-backend
+    app.kubernetes.io/part-of: infoveri
+  annotations:
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/success-codes: "200"
+spec:
+  type: ClusterIP
+  selector:
+    app: infoveri-backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP

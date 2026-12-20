@@ -4,11 +4,14 @@
 # Ignore everything by default.
 *
 
-# Re-include only frontend/ and legal/ and everything under them.
+# Re-include only frontend/, legal/ and the nginx config the Dockerfile copies.
 !frontend/
 !frontend/**
 !legal/
 !legal/**
+!deploy/
+!deploy/docker/
+!deploy/docker/nginx.conf
 
 # Exclude build output, dependencies, and env files.
 frontend/node_modules/

@@ -1,0 +1,53 @@
+# ===================================================================
+# Infoveri Ingress - single ALB with path routing:
+#   /api  -> infoveri-backend  (Service port 80 -> pod 8080)
+#   /     -> infoveri-frontend (Service port 80 -> pod 8080)
+# One origin for the browser, so production needs no CORS.
+#
+# Uses the AWS Load Balancer Controller (ALB). Replace the ACM
+# certificate ARN placeholder. TLS 443 + HTTP->HTTPS redirect.
+# Health checks are set per backend on the Service objects (in
+# deploy/k8s/base/*-service.yaml): /actuator/health for the backend and
+# /healthz for the frontend. Service annotations take precedence over
+# Ingress annotations in the AWS Load Balancer Controller.
+#
+# QUICK-DEMO FALLBACK (not for production): if you do not have the AWS
+# Load Balancer Controller or an ACM certificate yet, you can change
+# deploy/k8s/base/frontend-service.yaml to `type: LoadBalancer` to get a
+# quick ELB in front of the frontend. In that mode `/api` is NOT on the
+# same origin (configure CORS/APP_FRONTEND_URL and expose the backend
+# separately), and you must handle HTTPS yourself.
+# ===================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: infoveri
+  namespace: webapps
+  labels:
+    app.kubernetes.io/part-of: infoveri
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:CHANGE_ME_ACCOUNT_ID:certificate/CHANGE_ME_CERTIFICATE_ID
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: infoveri-backend
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: infoveri-frontend
+                port:
+                  number: 80

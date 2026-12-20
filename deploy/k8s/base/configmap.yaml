@@ -1,0 +1,35 @@
+# ===================================================================
+# Infoveri - non-secret configuration (ConfigMap `infoveri-config`)
+# Values marked CHANGE_ME are clearly marked placeholders (see
+# docs/DEPLOYMENT.md "Fill these in"). Never put secrets here;
+# secrets go in the `infoveri-secrets` Secret created from .env.
+# ===================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: infoveri-config
+  namespace: webapps
+  labels:
+    app.kubernetes.io/part-of: infoveri
+data:
+  # Spring profile (prod enables strict secret validation and disables Swagger).
+  SPRING_PROFILES_ACTIVE: "prod"
+
+  # Supabase (URL and bucket are not secrets; the SECRET key is in the Secret).
+  SUPABASE_URL: "https://CHANGE_ME_PROJECT.supabase.co"
+  SUPABASE_BUCKET: "documents"
+
+  # Public frontend origin (used for email links and CORS).
+  APP_FRONTEND_URL: "https://CHANGE_ME_DOMAIN"
+  APP_CORS_ALLOWED_ORIGINS: "https://CHANGE_ME_DOMAIN"
+
+  # Outgoing mail sender (SMTP credentials/host are in the Secret).
+  MAIL_FROM: "Infoveri <noreply@CHANGE_ME_DOMAIN>"
+
+  # Legal document versions shown on the accept-terms screen.
+  APP_LEGAL_TERMS_VERSION: "1.0"
+  APP_LEGAL_PRIVACY_VERSION: "1.0"
+
+  # Active file-encryption key id (the key material is in the Secret as
+  # FILE_ENCRYPTION_KEY_<ID>, e.g. FILE_ENCRYPTION_KEY_K1).
+  FILE_ENCRYPTION_ACTIVE_KEY_ID: "k1"

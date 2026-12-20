@@ -7,7 +7,11 @@
 #   docker compose up --build
 #
 # Backend:  http://localhost:8080   (health: /actuator/health)
-# Frontend: http://localhost:8081   (health: /healthz)
+# Frontend: http://localhost:5173   (health: /healthz)
+#
+# The frontend is served on 5173 because the backend `dev` profile allows
+# CORS only for http://localhost:5173 / http://127.0.0.1:5173, so browser
+# login through the containerised frontend works out of the box.
 
 services:
   backend:
@@ -19,6 +23,10 @@ services:
     env_file: .env
     environment:
       - SPRING_PROFILES_ACTIVE=dev
+      # Non-secret legal versions (fallback to 1.0 if absent from .env;
+      # add them to .env to override; values come from .env when present).
+      - APP_LEGAL_TERMS_VERSION=${APP_LEGAL_TERMS_VERSION:-1.0}
+      - APP_LEGAL_PRIVACY_VERSION=${APP_LEGAL_PRIVACY_VERSION:-1.0}
     # Encrypted uploads are staged in /tmp before being sent to Supabase.
     volumes:
       - backend-tmp:/tmp
@@ -36,7 +44,7 @@ services:
       args:
         VITE_API_BASE_URL: http://localhost:8080/api
     ports:
-      - "8081:8080"
+      - "5173:8080"
     healthcheck:
       test: ["CMD-SHELL", "test -f /usr/share/nginx/html/index.html"]
       interval: 30s

@@ -1,0 +1,14 @@
+# Infoveri Backend PodDisruptionBudget (at least one pod stays available)
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: infoveri-backend
+  namespace: webapps
+  labels:
+    app: infoveri-backend
+    app.kubernetes.io/part-of: infoveri
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: infoveri-backend

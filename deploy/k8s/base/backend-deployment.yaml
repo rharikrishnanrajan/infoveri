@@ -1,0 +1,108 @@
+# ===================================================================
+# Infoveri Backend Deployment (`infoveri-backend`)
+# 2 replicas, rolling update with maxUnavailable: 0, probes on
+# actuator health, hardened security context, writable /tmp only.
+# ===================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infoveri-backend
+  namespace: webapps
+  labels:
+    app: infoveri-backend
+    app.kubernetes.io/name: infoveri-backend
+    app.kubernetes.io/part-of: infoveri
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: infoveri-backend
+  template:
+    metadata:
+      labels:
+        app: infoveri-backend
+        app.kubernetes.io/name: infoveri-backend
+        app.kubernetes.io/part-of: infoveri
+      annotations:
+        # Prometheus scraping. NOTE: /actuator/prometheus requires an ADMIN JWT
+        # per the API contract (only /actuator/health is public), so the
+        # Prometheus scrape config needs credentials or a dedicated setup.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      terminationGracePeriodSeconds: 45
+      # uid/gid match the non-root `appuser` created in backend.Dockerfile.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: infoveri-backend:0.0.0-placeholder
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          # All non-secret config and all secrets are injected as env vars.
+          envFrom:
+            - configMapRef:
+                name: infoveri-config
+            - secretRef:
+                name: infoveri-secrets
+          # Startup, readiness and liveness probes on Spring Boot actuator.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+            successThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Sized for t3.medium nodes. Raise memory if uploads need more.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            # Encrypted uploads are staged in /tmp before upload to Supabase.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi

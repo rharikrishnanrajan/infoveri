@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - ingress.yaml
+
+# Production images. The backend Jenkins pipeline changes the backend tag
+# with `kustomize edit set image` (or patches this file) on each deploy;
+# the frontend is deployed manually with deploy/scripts/deploy-frontend.sh.
+# Replace the placeholders below with your Docker Hub org/user.
+images:
+  - name: infoveri-backend
+    newName: docker.io/change-me-dockerhub-user/infoveri-backend
+    newTag: change-me-tag
+  - name: infoveri-frontend
+    newName: docker.io/change-me-dockerhub-user/infoveri-frontend
+    newTag: change-me-tag
