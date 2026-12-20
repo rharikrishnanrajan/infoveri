@@ -1,0 +1,490 @@
+// ===================================================================
+// Infoveri Backend Pipeline (Jenkins Declarative)
+//
+// Jenkins job: Pipeline from SCM on the repository root.
+// Script Path: deploy/jenkins/Jenkinsfile.backend
+//
+// Backend only: builds, tests, scans, pushes and deploys the backend
+// (`infoveri-backend`) to EKS. The frontend is deployed manually with
+// deploy/scripts/deploy-frontend.sh.
+//
+// No secrets are stored in this file. Credentials are referenced by ID:
+//   dockerhub-credentials  (Username with password: Docker Hub user/token)
+//   slack-token            (Secret text: Slack bot token)
+// AWS access comes from the Jenkins EC2 instance's scoped IAM role.
+// The Kubernetes Secret `infoveri-secrets` is created separately by an
+// administrator (deploy/scripts/create-secrets.ps1 / .sh); Jenkins never
+// receives the encryption keys or other application secrets.
+// ===================================================================
+
+// Slack notification helper. Skips builds that stopped because there were
+// no backend changes; still notifies on failures before change detection.
+def notifySlack(String result, String color) {
+    if (env.BACKEND_CHANGED == 'false') {
+        echo 'no backend changes - Slack notification skipped'
+        return
+    }
+    def tag = env.IMAGE_TAG ?: 'unknown'
+    def branch = env.BACKEND_BRANCH ?: 'unknown'
+    def image = "${env.REGISTRY}/${env.IMAGE_NAME}:${tag}"
+    def message = "${result}: ${env.JOB_NAME} #${env.BUILD_NUMBER}\n" +
+                  "Branch: ${branch}\n" +
+                  "Image: ${image}\n" +
+                  "Build: ${env.BUILD_URL}"
+    try {
+        slackSend(
+            tokenCredentialId: 'slack-token',
+            channel: env.SLACK_CHANNEL,
+            color: color,
+            message: message
+        )
+    } catch (Exception e) {
+        // A notification problem must not hide the real build result.
+        echo "WARNING: Slack notification failed: ${e.message}"
+    }
+}
+
+pipeline {
+    agent any
+
+    // JDK 21 tool configured in Jenkins (Manage Jenkins > Tools > JDK).
+    // Change the name here if your Jenkins tool is named differently.
+    tools {
+        jdk 'jdk-21'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 45, unit: 'MINUTES')
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        // Variables to fill in for your environment.
+        REGISTRY          = 'CHANGE_ME_DOCKERHUB_USER'
+        SONAR_ENV_NAME    = 'CHANGE_ME_SONARQUBE_ENV'
+        SLACK_CHANNEL     = 'CHANGE_ME_SLACK_CHANNEL'
+
+        IMAGE_NAME        = 'infoveri-backend'
+        K8S_NAMESPACE     = 'webapps'
+        AWS_REGION        = 'us-east-1'
+        EKS_CLUSTER       = 'EKS-1'
+        SONAR_PROJECT_KEY = 'infoveri-backend'
+
+        BACKEND_DOCKERFILE = 'deploy/docker/backend.Dockerfile'
+        KUSTOMIZE_OVERLAY  = 'deploy/k8s/overlays/prod'
+        TRIVY_IMAGE        = 'aquasec/trivy:0.76.2'
+        TRIVY_CACHE_VOLUME = 'infoveri-trivy-cache'
+        SMOKE_TEST_PORT    = '18080'
+    }
+
+    stages {
+        // -----------------------------------------------------------
+        // 1. Checkout and detect backend-relevant changes
+        //    Runs only when backend/**, deploy/docker/backend.*,
+        //    deploy/k8s/** or this Jenkinsfile changed.
+        // -----------------------------------------------------------
+        stage('Checkout and detect changes') {
+            steps {
+                checkout scm
+                script {
+                    def commit = env.GIT_COMMIT ?: 'unknown'
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${commit.take(7)}"
+
+                    def rawBranch = env.BRANCH_NAME ?: env.GIT_BRANCH ?: ''
+                    env.BACKEND_BRANCH = rawBranch
+                        .replaceFirst('^refs/remotes/', '')
+                        .replaceFirst('^refs/heads/', '')
+                        .replaceFirst('^origin/', '')
+
+                    env.BACKEND_CHANGED = sh(
+                        returnStdout: true,
+                        script: '''
+                            set -eu
+                            CURRENT_COMMIT="${GIT_COMMIT:-$(git rev-parse HEAD)}"
+                            PREV_SUCCESS="${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-}"
+                            GITLAB_BEFORE="${gitlabBefore:-}"
+                            : > changed-files.txt
+
+                            # Prefer the push range from the GitLab plugin when present
+                            # (covers multi-commit pushes even after failed builds).
+                            BASE=""
+                            if [ -n "$GITLAB_BEFORE" ] && \
+                               [ "$GITLAB_BEFORE" != "0000000000000000000000000000000000000000" ] && \
+                               git cat-file -e "${GITLAB_BEFORE}^{commit}" 2>/dev/null; then
+                                BASE="$GITLAB_BEFORE"
+                            elif [ -n "$PREV_SUCCESS" ] && \
+                                 git cat-file -e "${PREV_SUCCESS}^{commit}" 2>/dev/null; then
+                                BASE="$PREV_SUCCESS"
+                            fi
+
+                            if [ -n "$BASE" ]; then
+                                if [ "$BASE" = "$CURRENT_COMMIT" ] && git cat-file -e "${CURRENT_COMMIT}^" 2>/dev/null; then
+                                    # Rebuild of the same commit: use its parent.
+                                    git diff --name-only "${CURRENT_COMMIT}^" "$CURRENT_COMMIT" > changed-files.txt
+                                else
+                                    git diff --name-only "$BASE" "$CURRENT_COMMIT" > changed-files.txt
+                                fi
+                            elif git cat-file -e "HEAD~1^{commit}" 2>/dev/null; then
+                                git diff --name-only HEAD~1 HEAD > changed-files.txt
+                            else
+                                # First commit in the repository.
+                                git ls-tree -r --name-only HEAD > changed-files.txt
+                            fi
+
+                            if grep -Eq '^(backend/|deploy/docker/backend\\.|deploy/k8s/|deploy/jenkins/Jenkinsfile\\.backend$)' changed-files.txt; then
+                                echo true
+                            else
+                                echo false
+                            fi
+                        '''
+                    ).trim()
+
+                    currentBuild.description = (env.BACKEND_CHANGED == 'true')
+                        ? "${env.BACKEND_BRANCH} / ${env.IMAGE_TAG}"
+                        : 'Skipped: no backend changes'
+                }
+                sh '''
+                    set -eu
+                    # The repository is edited on Windows too; make the wrapper
+                    # executable on the Linux agent without changing git mode.
+                    chmod +x backend/mvnw
+                    echo "Changed files:"
+                    sed 's/^/  /' changed-files.txt || true
+                    if [ "$BACKEND_CHANGED" = "true" ]; then
+                        echo "Backend-relevant changes detected."
+                    else
+                        echo "no backend changes"
+                        echo "Skipping backend pipeline."
+                    fi
+                '''
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 2. Build and test with JDK 21, publish JUnit results
+        // -----------------------------------------------------------
+        stage('Build and test') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                dir('backend') {
+                    sh './mvnw -B clean verify'
+                }
+            }
+            post {
+                always {
+                    junit testResults: 'backend/target/surefire-reports/*.xml', allowEmptyResults: true
+                }
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 3. SonarQube analysis and quality gate (fails the build)
+        //    SONAR_ENV_NAME must match the SonarQube server entry in
+        //    Jenkins (Manage Jenkins > System > SonarQube servers).
+        // -----------------------------------------------------------
+        stage('SonarQube analysis') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                withSonarQubeEnv(env.SONAR_ENV_NAME) {
+                    dir('backend') {
+                        sh '''
+                            set -eu
+                            set +x
+                            ./mvnw -B -DskipTests \
+                                org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
+                                -Dsonar.projectKey="$SONAR_PROJECT_KEY"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('SonarQube quality gate') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 4. Docker build from the repository root
+        // -----------------------------------------------------------
+        stage('Docker build') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                sh '''
+                    set -eu
+                    DOCKER_BUILDKIT=1 docker build \
+                        -f "$BACKEND_DOCKERFILE" \
+                        -t "${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}" \
+                        .
+                '''
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 5. Trivy image scan: fail on HIGH or CRITICAL.
+        //    Reviewed exceptions go in the repository-root .trivyignore.
+        // -----------------------------------------------------------
+        stage('Trivy scan') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                sh '''
+                    set -eu
+                    # Named volume keeps the vulnerability DB cache off the
+                    # workspace and out of the host filesystem permissions.
+                    docker volume create "$TRIVY_CACHE_VOLUME" >/dev/null
+
+                    TRIVY_IGNORE=""
+                    if [ -f .trivyignore ]; then
+                        TRIVY_IGNORE="--ignorefile /workspace/.trivyignore"
+                    fi
+
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v "${TRIVY_CACHE_VOLUME}:/tmp/trivy-cache" \
+                        -v "$WORKSPACE:/workspace:ro" \
+                        -w /workspace \
+                        "$TRIVY_IMAGE" image \
+                        --image-src docker \
+                        --cache-dir /tmp/trivy-cache \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        --timeout 20m \
+                        --skip-version-check \
+                        --no-progress \
+                        $TRIVY_IGNORE \
+                        "${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+                '''
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 6. Push to Docker Hub. `latest` is pushed only from main.
+        //    Uses credential `dockerhub-credentials`; the login config
+        //    lives in a temporary directory that is deleted afterwards.
+        // -----------------------------------------------------------
+        stage('Push image') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-credentials',
+                    usernameVariable: 'DOCKERHUB_USERNAME',
+                    passwordVariable: 'DOCKERHUB_PASSWORD'
+                )]) {
+                    sh '''
+                        set -eu
+                        set +x
+                        DOCKER_CONFIG="$(mktemp -d)"
+                        export DOCKER_CONFIG
+                        chmod 700 "$DOCKER_CONFIG"
+                        cleanup_docker_config() { rm -rf "$DOCKER_CONFIG"; }
+                        trap cleanup_docker_config EXIT
+
+                        # Password goes through stdin, never the command line.
+                        printf '%s' "$DOCKERHUB_PASSWORD" | \
+                            docker login --username "$DOCKERHUB_USERNAME" --password-stdin >/dev/null
+
+                        docker push "${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+
+                        if [ "$BACKEND_BRANCH" = "main" ]; then
+                            docker tag "${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}" \
+                                "${REGISTRY}/${IMAGE_NAME}:latest"
+                            docker push "${REGISTRY}/${IMAGE_NAME}:latest"
+                        else
+                            echo "Not on main: skipping the latest tag and EKS deploy."
+                        fi
+                    '''
+                }
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 7. Deploy to EKS only from main.
+        //    Uses the agent's AWS role, updates a temporary kubeconfig,
+        //    sets the backend tag in a workspace copy of the prod overlay
+        //    with Kustomize, and preserves the live frontend image so the
+        //    shared overlay does not reset the manually deployed frontend.
+        // -----------------------------------------------------------
+        stage('Deploy to EKS') {
+            when {
+                allOf {
+                    expression { env.BACKEND_CHANGED == 'true' }
+                    expression { env.BACKEND_BRANCH == 'main' }
+                }
+            }
+            steps {
+                sh '''
+                    set -eu
+                    # Agent prerequisites; the Jenkins image must provide these.
+                    for tool in aws kubectl kustomize; do
+                        if ! command -v "$tool" >/dev/null 2>&1; then
+                            echo "ERROR: required tool '$tool' was not found on PATH on the Jenkins agent." >&2
+                            exit 1
+                        fi
+                    done
+
+                    export KUBECONFIG="$WORKSPACE/.kubeconfig"
+                    cleanup_kubeconfig() { rm -f "$KUBECONFIG"; }
+                    trap cleanup_kubeconfig EXIT
+
+                    aws eks update-kubeconfig \
+                        --region "$AWS_REGION" \
+                        --name "$EKS_CLUSTER" \
+                        --kubeconfig "$KUBECONFIG"
+
+                    FRONTEND_DEPLOYMENT="$(kubectl -n "$K8S_NAMESPACE" get deployment infoveri-frontend \
+                        --ignore-not-found -o name)"
+                    LIVE_FRONTEND_IMAGE=""
+                    if [ -n "$FRONTEND_DEPLOYMENT" ]; then
+                        LIVE_FRONTEND_IMAGE="$(kubectl -n "$K8S_NAMESPACE" get deployment infoveri-frontend \
+                            -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}')"
+                        if [ -z "$LIVE_FRONTEND_IMAGE" ]; then
+                            echo "ERROR: could not read the live frontend image from deployment/infoveri-frontend." >&2
+                            exit 1
+                        fi
+                        echo "Preserving live frontend image: $LIVE_FRONTEND_IMAGE"
+                    else
+                        echo "WARNING: frontend Deployment not found; overlay frontend image is applied as-is." >&2
+                    fi
+
+                    (
+                        cd "$KUSTOMIZE_OVERLAY"
+                        kustomize edit set image "infoveri-backend=${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+                        if [ -n "$LIVE_FRONTEND_IMAGE" ]; then
+                            kustomize edit set image "infoveri-frontend=${LIVE_FRONTEND_IMAGE}"
+                        fi
+                    )
+
+                    kubectl apply -k "$KUSTOMIZE_OVERLAY"
+
+                    if ! kubectl -n "$K8S_NAMESPACE" rollout status deployment/infoveri-backend --timeout=300s; then
+                        echo "ERROR: backend rollout failed; rolling back infoveri-backend." >&2
+                        if kubectl -n "$K8S_NAMESPACE" rollout undo deployment/infoveri-backend; then
+                            kubectl -n "$K8S_NAMESPACE" rollout status deployment/infoveri-backend --timeout=180s || true
+                        else
+                            echo "WARNING: rollout undo failed (first deployment has no previous revision?)." >&2
+                        fi
+                        exit 1
+                    fi
+                '''
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 8. Smoke test the backend health endpoint through a
+        //    port-forward to the ClusterIP Service.
+        //    Note: /actuator/health is not under /api, so it is not
+        //    exposed through the public Ingress (which routes / to the
+        //    frontend); the port-forward tests the backend directly.
+        // -----------------------------------------------------------
+        stage('Smoke test') {
+            when {
+                allOf {
+                    expression { env.BACKEND_CHANGED == 'true' }
+                    expression { env.BACKEND_BRANCH == 'main' }
+                }
+            }
+            steps {
+                sh '''
+                    set -eu
+                    export KUBECONFIG="$WORKSPACE/.kubeconfig"
+                    PF_LOG="$WORKSPACE/port-forward.log"
+                    PF_PID=""
+
+                    cleanup_smoke() {
+                        if [ -n "$PF_PID" ]; then
+                            kill "$PF_PID" 2>/dev/null || true
+                            wait "$PF_PID" 2>/dev/null || true
+                        fi
+                        rm -f "$PF_LOG" "$KUBECONFIG"
+                    }
+                    trap cleanup_smoke EXIT
+
+                    aws eks update-kubeconfig \
+                        --region "$AWS_REGION" \
+                        --name "$EKS_CLUSTER" \
+                        --kubeconfig "$KUBECONFIG" >/dev/null
+
+                    kubectl -n "$K8S_NAMESPACE" port-forward \
+                        svc/infoveri-backend "${SMOKE_TEST_PORT}:80" >"$PF_LOG" 2>&1 &
+                    PF_PID=$!
+
+                    HEALTH=""
+                    i=0
+                    while [ "$i" -lt 30 ]; do
+                        if ! kill -0 "$PF_PID" 2>/dev/null; then
+                            echo "ERROR: port-forward exited before health check:" >&2
+                            sed 's/^/  /' "$PF_LOG" >&2 || true
+                            exit 1
+                        fi
+                        if HEALTH="$(curl -fsS "http://127.0.0.1:${SMOKE_TEST_PORT}/actuator/health" 2>/dev/null)"; then
+                            break
+                        fi
+                        i=$((i + 1))
+                        sleep 1
+                    done
+
+                    if [ -z "$HEALTH" ]; then
+                        echo "ERROR: backend health endpoint did not respond. Port-forward log:" >&2
+                        sed 's/^/  /' "$PF_LOG" >&2 || true
+                        exit 1
+                    fi
+
+                    echo "$HEALTH"
+                    printf '%s' "$HEALTH" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'
+                    echo "Smoke test passed: backend health is UP."
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            script {
+                notifySlack('SUCCESS', 'good')
+            }
+        }
+        failure {
+            script {
+                notifySlack('FAILURE', 'danger')
+            }
+        }
+        unstable {
+            script {
+                notifySlack('UNSTABLE', 'warning')
+            }
+        }
+        // Declarative `cleanup` runs after every other post condition, so
+        // notifications are sent before the workspace and local images go.
+        cleanup {
+            sh '''
+                set +e
+                if [ -n "${IMAGE_TAG:-}" ]; then
+                    docker image rm -f "${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}" >/dev/null 2>&1
+                    docker image rm -f "${REGISTRY}/${IMAGE_NAME}:latest" >/dev/null 2>&1
+                fi
+                rm -f .kubeconfig port-forward.log
+                exit 0
+            '''
+            cleanWs()
+        }
+    }
+}
