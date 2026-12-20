@@ -5,10 +5,10 @@
 # ===================================================================
 
 # -------------------------------------------------------------------
-# Build stage: pinned JDK 21. Resolve dependencies first (cache layer),
+# Build stage: pinned JDK 27. Resolve dependencies first (cache layer),
 # then compile and package.
 # -------------------------------------------------------------------
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:27-jdk-alpine AS builder
 WORKDIR /build
 
 # Maven wrapper and project descriptor first -> dependency cache layer.
@@ -25,10 +25,10 @@ COPY backend/src src/
 RUN ./mvnw -B -DskipTests package
 
 # -------------------------------------------------------------------
-# Runtime stage: pinned JRE 21 alpine. Non-root user, health check,
+# Runtime stage: pinned JRE 27 alpine. Non-root user, health check,
 # writable /tmp for staged encrypted uploads.
 # -------------------------------------------------------------------
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:27-jre-alpine AS runtime
 
 # curl for the HEALTHCHECK; removed after? No - keep it tiny, single layer.
 RUN apk add --no-cache curl && \
@@ -49,10 +49,10 @@ EXPOSE 8080
 # Encrypted uploads are staged in /tmp before being sent to Supabase.
 VOLUME /tmp
 
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=75"
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 
 # Actuator health endpoint (public, no auth required).
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD curl -fsS http://localhost:8080/actuator/health || exit 1
 
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

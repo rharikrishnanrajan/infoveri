@@ -47,10 +47,10 @@ def notifySlack(String result, String color) {
 pipeline {
     agent any
 
-    // JDK 21 tool configured in Jenkins (Manage Jenkins > Tools > JDK).
+    // JDK 27 tool configured in Jenkins (Manage Jenkins > Tools > JDK).
     // Change the name here if your Jenkins tool is named differently.
     tools {
-        jdk 'jdk-21'
+        jdk 'jdk-27'
     }
 
     options {
