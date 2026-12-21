@@ -9,7 +9,7 @@
 # Build stage: pinned Node LTS. Install deps, copy legal pages into
 # frontend/public/legal/, then build with VITE_API_BASE_URL.
 # -------------------------------------------------------------------
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /build
 
 ARG VITE_API_BASE_URL=/api
