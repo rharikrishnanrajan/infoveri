@@ -29,6 +29,7 @@ class UserAdminServiceTest {
     private DepartmentRepository departmentRepository;
     private UserService userService;
     private AccountLockService accountLockService;
+    private AuditService auditService;
     private UserAdminService userAdminService;
 
     @BeforeEach
@@ -37,7 +38,9 @@ class UserAdminServiceTest {
         departmentRepository = mock(DepartmentRepository.class);
         userService = mock(UserService.class);
         accountLockService = mock(AccountLockService.class);
-        userAdminService = new UserAdminService(userRepository, departmentRepository, userService, accountLockService);
+        auditService = mock(AuditService.class);
+        userAdminService = new UserAdminService(userRepository, departmentRepository, userService,
+                accountLockService, auditService);
     }
 
     @Test
@@ -106,5 +109,38 @@ class UserAdminServiceTest {
         assertThat(response.status()).isEqualTo(UserStatus.ACTIVE);
         assertThat(target.getFailedLoginCount()).isZero();
         verify(accountLockService).clearLock(target.getId());
+    }
+
+    @Test
+    void adminCannotDemoteOrDisableSelfOrLastActiveAdmin() {
+        UUID adminId = UUID.randomUUID();
+        User admin = new User();
+        admin.setId(adminId);
+        admin.setEmail("admin@example.test");
+        admin.setFullName("Admin");
+        admin.setRole(UserRole.ADMIN);
+        admin.setStatus(UserStatus.ACTIVE);
+        admin.setTwoFactorEnabled(false);
+        admin.setFailedLoginCount(0);
+        when(userRepository.findWithDepartmentById(adminId)).thenReturn(Optional.of(admin));
+
+        assertThatThrownBy(() -> userAdminService.update(adminId,
+                new UpdateUserRequest(UserRole.COURT_CLERK, null, null), adminId, "admin@example.test", "127.0.0.1"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("own role");
+
+        assertThatThrownBy(() -> userAdminService.update(adminId,
+                new UpdateUserRequest(null, UserStatus.DISABLED, null), adminId, "admin@example.test", "127.0.0.1"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("own account");
+
+        UUID otherAdminId = UUID.randomUUID();
+        when(userRepository.countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE)).thenReturn(1L);
+        assertThatThrownBy(() -> userAdminService.update(adminId,
+                new UpdateUserRequest(UserRole.AUDITOR, null, null), otherAdminId, "other@example.test", "127.0.0.1"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("last active administrator");
+
+        verify(userRepository, never()).save(any());
     }
 }

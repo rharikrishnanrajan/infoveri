@@ -46,6 +46,19 @@ class StartupSecretValidatorTest {
     }
 
     @Test
+    void rejectsShortJwtSecret() {
+        MockEnvironment environment = validEnvironment();
+        environment.setProperty("app.jwt.secret",
+                Base64.getEncoder().encodeToString(new byte[16]));
+
+        StartupSecretValidator validator = new StartupSecretValidator(environment);
+
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("at least 32 bytes");
+    }
+
+    @Test
     void rejectsMissingActiveEncryptionKey() {
         MockEnvironment environment = validEnvironment();
         environment.setProperty("FILE_ENCRYPTION_KEY_K1", "");

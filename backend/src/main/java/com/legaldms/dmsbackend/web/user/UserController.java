@@ -3,7 +3,9 @@ package com.legaldms.dmsbackend.web.user;
 import com.legaldms.dmsbackend.domain.enums.UserRole;
 import com.legaldms.dmsbackend.domain.enums.UserStatus;
 import com.legaldms.dmsbackend.security.ClientIpResolver;
+import com.legaldms.dmsbackend.security.UserPrincipal;
 import com.legaldms.dmsbackend.service.UserAdminService;
+import com.legaldms.dmsbackend.web.CurrentUser;
 import com.legaldms.dmsbackend.web.dto.InviteUserRequest;
 import com.legaldms.dmsbackend.web.dto.PageResponse;
 import com.legaldms.dmsbackend.web.dto.UpdateUserRequest;
@@ -14,6 +16,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -62,7 +65,12 @@ public class UserController {
 
     @PatchMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public UserResponse update(@PathVariable UUID id, @RequestBody UpdateUserRequest request) {
-        return userAdminService.update(id, request);
+    public UserResponse update(@PathVariable UUID id,
+                               @RequestBody UpdateUserRequest request,
+                               Authentication authentication,
+                               HttpServletRequest httpRequest) {
+        UserPrincipal principal = CurrentUser.require(authentication);
+        return userAdminService.update(id, request, principal.getId(),
+                principal.getUsername(), ClientIpResolver.resolve(httpRequest));
     }
 }

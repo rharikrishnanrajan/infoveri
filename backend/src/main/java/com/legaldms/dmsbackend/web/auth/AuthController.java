@@ -26,6 +26,8 @@ import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,6 +47,9 @@ public class AuthController {
     private static final String INVALID_CREDENTIALS = "Invalid credentials";
     private static final String LOCKED_MESSAGE =
             "Account locked due to 5 failed login attempts. Try again in 15 minutes.";
+    private static final PasswordEncoder TIMING_ENCODER = new BCryptPasswordEncoder();
+    private static final String DUMMY_BCRYPT_HASH =
+            "$2a$10$7EqJtq98hPqEX7fNZaFWoOHiH1wQ6nK7x7R8Y5V4vR8W3M6x7c8K2";
 
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
@@ -78,6 +83,8 @@ public class AuthController {
 
         Optional<User> userOpt = userService.findByEmailOrBadgeId(identifier);
         if (userOpt.isEmpty()) {
+            // Perform a dummy BCrypt check so unknown-user timing matches wrong-password timing.
+            TIMING_ENCODER.matches(password, DUMMY_BCRYPT_HASH);
             auditService.logAuthFailure(null, identifier, httpRequest, "User not found");
             return error(401, "Unauthorized", INVALID_CREDENTIALS, null, LOGIN_PATH);
         }

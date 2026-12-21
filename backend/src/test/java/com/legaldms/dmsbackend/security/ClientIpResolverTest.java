@@ -25,19 +25,20 @@ class ClientIpResolverTest {
     }
 
     @Test
-    void resolveUsesFirstValidForwardedForEntryThenFallsBackToRemoteAddress() {
+    void resolveUsesRightmostValidForwardedForFromTrustedProxyAndIgnoresFromPublicPeer() {
         MockHttpServletRequest forwarded = new MockHttpServletRequest();
-        forwarded.addHeader("X-Forwarded-For", "unknown, 203.0.113.7");
+        forwarded.addHeader("X-Forwarded-For", "1.2.3.4, unknown");
         forwarded.setRemoteAddr("10.0.0.5");
-        assertThat(ClientIpResolver.resolve(forwarded)).isEqualTo("10.0.0.5");
+        assertThat(ClientIpResolver.resolve(forwarded)).isEqualTo("1.2.3.4");
 
-        MockHttpServletRequest validForwarded = new MockHttpServletRequest();
-        validForwarded.addHeader("X-Forwarded-For", "203.0.113.7, 10.0.0.1");
-        validForwarded.setRemoteAddr("10.0.0.5");
-        assertThat(ClientIpResolver.resolve(validForwarded)).isEqualTo("203.0.113.7");
+        MockHttpServletRequest spoofedForwarded = new MockHttpServletRequest();
+        spoofedForwarded.addHeader("X-Forwarded-For", "198.51.100.99, 203.0.113.7");
+        spoofedForwarded.setRemoteAddr("10.0.0.5");
+        assertThat(ClientIpResolver.resolve(spoofedForwarded)).isEqualTo("203.0.113.7");
 
-        MockHttpServletRequest remoteOnly = new MockHttpServletRequest();
-        remoteOnly.setRemoteAddr("198.51.100.9");
-        assertThat(ClientIpResolver.resolve(remoteOnly)).isEqualTo("198.51.100.9");
+        MockHttpServletRequest directPublic = new MockHttpServletRequest();
+        directPublic.addHeader("X-Forwarded-For", "1.2.3.4");
+        directPublic.setRemoteAddr("198.51.100.9");
+        assertThat(ClientIpResolver.resolve(directPublic)).isEqualTo("198.51.100.9");
     }
 }

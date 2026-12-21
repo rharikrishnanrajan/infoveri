@@ -72,6 +72,9 @@ public class JwtService {
         String role = claims.get("role", String.class);
         String type = claims.get("type", String.class);
         Date expiration = claims.getExpiration();
+        if (expiration == null) {
+            throw new IllegalArgumentException("JWT must contain an expiration claim");
+        }
 
         return new JwtClaims(userId, role, type, expiration);
     }

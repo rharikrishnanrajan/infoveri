@@ -21,8 +21,10 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -38,15 +40,18 @@ public class UserAdminService {
     private final DepartmentRepository departmentRepository;
     private final UserService userService;
     private final AccountLockService accountLockService;
+    private final AuditService auditService;
 
     public UserAdminService(UserRepository userRepository,
                             DepartmentRepository departmentRepository,
                             UserService userService,
-                            AccountLockService accountLockService) {
+                            AccountLockService accountLockService,
+                            AuditService auditService) {
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.userService = userService;
         this.accountLockService = accountLockService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -139,13 +144,42 @@ public class UserAdminService {
     }
 
     public UserResponse update(UUID userId, UpdateUserRequest request) {
+        return update(userId, request, null, null, null);
+    }
+
+    public UserResponse update(UUID userId, UpdateUserRequest request,
+                               UUID actorId, String actorEmail, String ipAddress) {
         User user = userRepository.findWithDepartmentById(userId)
                 .orElseThrow(() -> new EntityNotFoundException("User not found"));
 
-        if (request.role() != null) {
+        boolean isSelf = actorId != null && actorId.equals(userId);
+        if (isSelf && request.role() != null && request.role() != user.getRole()) {
+            throw new ConflictException("Administrators cannot change their own role");
+        }
+        if (isSelf && request.status() != null && request.status() != UserStatus.ACTIVE) {
+            throw new ConflictException("Administrators cannot disable their own account");
+        }
+
+        boolean wasActiveAdmin = user.getRole() == UserRole.ADMIN && user.getStatus() == UserStatus.ACTIVE;
+        UserRole nextRole = request.role() != null ? request.role() : user.getRole();
+        UserStatus nextStatus = request.status() != null ? request.status() : user.getStatus();
+        boolean willRemainActiveAdmin = nextRole == UserRole.ADMIN && nextStatus == UserStatus.ACTIVE;
+        if (wasActiveAdmin && !willRemainActiveAdmin
+                && userRepository.countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE) <= 1) {
+            throw new ConflictException("Cannot demote or disable the last active administrator");
+        }
+
+        Map<String, Object> changes = new LinkedHashMap<>();
+        if (request.role() != null && request.role() != user.getRole()) {
+            changes.put("previousRole", user.getRole().name());
+            changes.put("role", request.role().name());
             user.setRole(request.role());
         }
         if (request.status() != null) {
+            if (request.status() != user.getStatus()) {
+                changes.put("previousStatus", user.getStatus().name());
+                changes.put("status", request.status().name());
+            }
             user.setStatus(request.status());
             if (request.status() == UserStatus.ACTIVE) {
                 user.setFailedLoginCount(0);
@@ -156,8 +190,15 @@ public class UserAdminService {
             Department department = departmentRepository.findById(request.departmentId())
                     .orElseThrow(() -> new EntityNotFoundException("Department not found"));
             user.setDepartment(department);
+            changes.put("departmentId", department.getId().toString());
         }
-        return UserResponse.from(userRepository.save(user));
+        User saved = userRepository.save(user);
+        if (!changes.isEmpty()) {
+            changes.put("targetUserId", saved.getId().toString());
+            auditService.log(AuditService.Action.USER_UPDATED,
+                    actorId, actorEmail, saved.getId(), null, changes, ipAddress);
+        }
+        return UserResponse.from(saved);
     }
 
     private String likePattern(String q) {

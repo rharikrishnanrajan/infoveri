@@ -9,7 +9,16 @@
 !backend/
 !backend/**
 
-# Within backend, exclude build output and IDE/temp artifacts.
+# Within backend, exclude build output, secrets, and IDE/temp artifacts.
+.env*
+backend/.env*
+backend/**/.env*
+backend/*.pem
+backend/*.key
+backend/*.p12
+backend/*.jks
+backend/*.keystore
+backend/*.truststore
 backend/target/
 backend/**/target/
 backend/.mvn/timing.properties

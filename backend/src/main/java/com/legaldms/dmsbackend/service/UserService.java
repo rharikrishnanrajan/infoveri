@@ -6,6 +6,7 @@ import com.legaldms.dmsbackend.domain.enums.UserRole;
 import com.legaldms.dmsbackend.domain.enums.UserStatus;
 import com.legaldms.dmsbackend.repository.PasswordResetTokenRepository;
 import com.legaldms.dmsbackend.repository.UserRepository;
+import com.legaldms.dmsbackend.security.PasswordPolicy;
 import jakarta.persistence.EntityNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -145,6 +146,7 @@ public class UserService {
         if (token == null || token.isBlank() || newPassword == null || newPassword.isBlank()) {
             throw new IllegalArgumentException("Invalid or expired reset token");
         }
+        PasswordPolicy.validate(newPassword);
 
         String tokenHash = hashToken(token);
         PasswordResetToken resetToken = tokenRepository.findByTokenHashForUpdate(tokenHash)
@@ -197,6 +199,7 @@ public class UserService {
         if (newPassword == null || newPassword.isBlank()) {
             throw new IllegalArgumentException("New password must not be blank");
         }
+        PasswordPolicy.validate(newPassword);
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setFailedLoginCount(0);
         userRepository.save(user);

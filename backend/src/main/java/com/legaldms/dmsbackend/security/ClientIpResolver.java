@@ -19,12 +19,23 @@ public final class ClientIpResolver {
     }
 
     public static String resolve(HttpServletRequest request) {
+        String remoteAddr = sanitize(request.getRemoteAddr());
+        if (remoteAddr != null && !isTrustedProxy(remoteAddr)) {
+            // Direct connection from a public client: do not trust forwarded headers.
+            return remoteAddr;
+        }
+
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
-            String first = forwarded.split(",", 2)[0].trim();
-            String valid = sanitize(first);
-            if (valid != null) {
-                return valid;
+            // Behind AWS ALB (or a reverse proxy), the proxy appends the real client IP
+            // to the right end of X-Forwarded-For. Reading from the right prevents
+            // clients from spoofing their IP by prepending a fake X-Forwarded-For value.
+            String[] parts = forwarded.split(",");
+            for (int i = parts.length - 1; i >= 0; i--) {
+                String valid = sanitize(parts[i]);
+                if (valid != null) {
+                    return valid;
+                }
             }
         }
 
@@ -37,7 +48,18 @@ public final class ClientIpResolver {
             }
         }
 
-        return sanitize(request.getRemoteAddr());
+        return remoteAddr;
+    }
+
+    private static boolean isTrustedProxy(String ip) {
+        try {
+            InetAddress address = InetAddress.getByName(ip);
+            return address.isLoopbackAddress()
+                    || address.isSiteLocalAddress()
+                    || address.isLinkLocalAddress();
+        } catch (UnknownHostException ex) {
+            return false;
+        }
     }
 
     public static String sanitize(String raw) {

@@ -11,6 +11,7 @@ import com.legaldms.dmsbackend.web.dto.RetentionPolicyResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -45,6 +46,7 @@ public class RetentionPolicyController {
     }
 
     @PostMapping("/retention-policies")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RetentionPolicyResponse> create(@Valid @RequestBody RetentionPolicyRequest request,
                                                           Authentication authentication,
                                                           HttpServletRequest httpRequest) {
@@ -55,6 +57,7 @@ public class RetentionPolicyController {
     }
 
     @PutMapping("/retention-policies/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public RetentionPolicyResponse update(@PathVariable UUID id,
                                           @Valid @RequestBody RetentionPolicyRequest request,
                                           Authentication authentication,

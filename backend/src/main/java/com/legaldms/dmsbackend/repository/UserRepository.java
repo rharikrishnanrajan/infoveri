@@ -41,6 +41,8 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
 
     boolean existsByBadgeId(String badgeId);
 
+    long countByRoleAndStatus(UserRole role, UserStatus status);
+
     @EntityGraph(attributePaths = "department")
     List<User> findByRole(UserRole role);
 

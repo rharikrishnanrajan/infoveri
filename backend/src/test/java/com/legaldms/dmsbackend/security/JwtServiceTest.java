@@ -74,6 +74,19 @@ class JwtServiceTest {
     }
 
     @Test
+    void rejectsAlgNoneAndMissingExpiration() {
+        JwtService jwtService = new JwtService(properties(SECRET_32_BYTES, 60));
+        String header = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+        String payload = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(("{\"sub\":\"" + UUID.randomUUID() + "\",\"type\":\"access\"}")
+                        .getBytes(StandardCharsets.UTF_8));
+        String unsigned = header + "." + payload + ".";
+
+        assertThat(jwtService.validateToken(unsigned)).isFalse();
+    }
+
+    @Test
     void rejectsMissingOrShortOrInvalidSecret() {
         assertThatThrownBy(() -> new JwtService(properties(null, 60)))
                 .isInstanceOf(IllegalArgumentException.class)
