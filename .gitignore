@@ -4,26 +4,47 @@
 
 # --- Environment / Secrets ---
 .env
-.env.local
-.env.*.local
 .env.*
 !.env.example
-frontend/.env.local
+*.local
 *.pem
 *.key
+*.p8
 *.crt
 *.p12
+*.pfx
 *.jks
+*.keystore
+*.truststore
+*.ive
 
-# --- Build Artifacts ---
+# --- Java / Maven / Build Artifacts ---
 target/
+!**/src/main/**/target/
+!**/src/test/**/target/
 build/
-dist/
+!**/src/main/**/build/
+!**/src/test/**/build/
 *.jar
 *.war
 *.ear
 *.class
-hs_err_pid*.log
+*.hprof
+**/.mvn/timing.properties
+**/.mvn/wrapper/maven-wrapper.jar
+.scannerwork/
+
+# --- Node / Frontend ---
+node_modules/
+dist/
+dist-ssr/
+.vite/
+frontend/public/legal/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
 # --- IDE / Editor ---
 .idea/
@@ -31,50 +52,62 @@ hs_err_pid*.log
 *.ipr
 *.iws
 .vscode/
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
 *.swp
 *.swo
 *~
-.DS_Store
-Thumbs.db
-
-# --- Maven ---
-.mvn/timing.properties
-.mvn/wrapper/maven-wrapper.jar
 
 # --- Test / Coverage ---
 jacoco.exec
 coverage/
+.nyc_output/
+*.lcov
 *.ec
+
+# --- Playwright ---
+test-results/
+playwright-report/
+blob-report/
+**/playwright/.cache/
+**/playwright/.auth/
 
 # --- Logs ---
 *.log
 logs/
 
 # --- OS ---
+.DS_Store
+._*
+Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# --- Frontend generated legal pages ---
-frontend/public/legal/
-
-# --- Kubernetes / cluster (real secrets and kubeconfigs never committed) ---
+# --- Kubernetes / Cluster ---
 deploy/k8s/**/secret.yaml
+deploy/k8s/**/secret.yml
+deploy/k8s/**/secrets.yaml
+deploy/k8s/**/secrets.yml
 *.secret.yaml
+*.secret.yml
+*.secrets.yaml
+*.secrets.yml
 .kube/
 kubeconfig
-kubeconfig.yml
-kubeconfig.yaml
+.kubeconfig
+kubeconfig.*
+*.kubeconfig
+
+# --- Jenkins / CI ---
+/changed-files.txt
 
 # --- Temporary ---
 tmp/
 temp/
 *.tmp
 *.temp
-
-# Playwright
-node_modules/
-/test-results/
-/playwright-report/
-/blob-report/
-/playwright/.cache/
-/playwright/.auth/
