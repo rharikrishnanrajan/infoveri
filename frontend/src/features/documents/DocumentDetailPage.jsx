@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { FileText, Download, ShieldCheck, Image, FileText as FileIcon } from 'lucide-react'
 import { getDocument, downloadDocumentVersion, verifyDocumentVersion } from '../../api/documents.js'
+import { revokeDocumentShare } from '../../api/shares.js'
 import { PageHeader } from '../../components/PageHeader.jsx'
 import { Card } from '../../components/Card.jsx'
 import { Button } from '../../components/Button.jsx'
+import { ConfirmDialog } from '../../components/ConfirmDialog.jsx'
 import { Tag } from '../../components/Tag.jsx'
 import { Select } from '../../components/Select.jsx'
 import { HashText } from '../../components/HashText.jsx'
@@ -22,6 +25,7 @@ export default function DocumentDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { toast } = useToast()
+  const [shareToRevoke, setShareToRevoke] = useState(null)
 
   const { data: document, isLoading, refetch } = useQuery({
     queryKey: ['document', id],
@@ -251,7 +255,7 @@ export default function DocumentDetailPage() {
                         <p className="text-small text-text-muted">{s.access}</p>
                       </div>
                       <StatusPill status={s.expiresAt ? 'ACTIVE' : 'ACTIVE'} />
-                      <Button size="sm" variant="secondary" onClick={() => {}}>
+                      <Button size="sm" variant="secondary" onClick={() => setShareToRevoke(s)}>
                         Revoke
                       </Button>
                     </div>
@@ -298,6 +302,33 @@ export default function DocumentDetailPage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(shareToRevoke)}
+        onOpenChange={(open) => {
+          if (!open) setShareToRevoke(null)
+        }}
+        title="Revoke share"
+        description={
+          shareToRevoke
+            ? `Revoke ${shareToRevoke.sharedWithName}'s access to this document? They will no longer be able to view or download it.`
+            : ''
+        }
+        confirmLabel="Revoke"
+        tone="destructive"
+        onConfirm={async () => {
+          if (!shareToRevoke) return
+          try {
+            await revokeDocumentShare(id, shareToRevoke.id)
+            setShareToRevoke(null)
+            toast({ tone: 'success', title: 'Share revoked' })
+            refetch()
+          } catch (error) {
+            toast({ tone: 'error', title: 'Unable to revoke share', description: error?.message })
+            throw error
+          }
+        }}
+      />
     </div>
   )
 }

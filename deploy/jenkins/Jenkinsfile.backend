@@ -275,6 +275,27 @@ pipeline {
         }
 
         // -----------------------------------------------------------
+        // 5b. Optional non-blocking Semgrep SAST scan
+        // -----------------------------------------------------------
+        stage('Semgrep SAST (optional)') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+                    sh '''
+                        set -eu
+                        if command -v semgrep >/dev/null 2>&1; then
+                            semgrep scan --config p/java --config p/javascript --config p/react --error --quiet backend frontend
+                        else
+                            echo "semgrep not installed on agent; skipping optional SAST stage."
+                        fi
+                    '''
+                }
+            }
+        }
+
+        // -----------------------------------------------------------
         // 6. Push to Docker Hub. `latest` is pushed only from main.
         //    Uses credential `dockerhub-credentials`; the login config
         //    lives in a temporary directory that is deleted afterwards.
@@ -452,6 +473,28 @@ pipeline {
                     printf '%s' "$HEALTH" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'
                     echo "Smoke test passed: backend health is UP."
                 '''
+            }
+        }
+
+        // -----------------------------------------------------------
+        // 9. Optional non-blocking OWASP ZAP baseline scan
+        // -----------------------------------------------------------
+        stage('OWASP ZAP baseline (optional)') {
+            when {
+                allOf {
+                    expression { env.BACKEND_CHANGED == 'true' }
+                    expression { env.BACKEND_BRANCH == 'main' }
+                    expression { return (env.ZAP_TARGET_URL ?: '').trim() != '' }
+                }
+            }
+            steps {
+                catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+                    sh '''
+                        set -eu
+                        docker run --rm -t ghcr.io/zaproxy/zaproxy:stable \
+                            zap-baseline.py -t "$ZAP_TARGET_URL" -I
+                    '''
+                }
             }
         }
     }
