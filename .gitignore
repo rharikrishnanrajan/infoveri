@@ -105,9 +105,8 @@ kubeconfig
 kubeconfig.*
 *.kubeconfig
 
-# --- Jenkins / CI / GitHub ---
+# --- Jenkins / CI ---
 /changed-files.txt
-.github/
 
 # --- AI Agents / Skills / Graphify ---
 .agents/
