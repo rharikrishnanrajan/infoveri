@@ -1,102 +1,145 @@
 # Infoveri
 
-Infoveri is a secure document management web application for legal and investigation documents: cases, documents with versions, approvals, audit trail, legal hold, and retention policies.
+**Infoveri** is a security-first Document Management System (DMS) for legal and investigation records—supporting cases, versioned evidence, chain-of-custody tracking, approvals, legal holds, retention policies, and a tamper-evident audit log.
 
-- **Frontend:** React (Vite) single-page app. Talks only to the backend API over `/api`; never to Supabase directly.
-- **Backend:** Spring Boot 4.x REST API under `/api` with JWT login. Uses Supabase Postgres (through the session pooler) and a private Supabase Storage bucket. Files are encrypted by the backend (AES-256-GCM, envelope encryption with keys from environment variables) before being stored under opaque names.
-- **Database:** Supabase Postgres (existing schema; managed externally, not by this repo).
-- **Deployment target:** AWS EKS (namespace `webapps`), Docker images, Jenkins pipeline (backend only), frontend deployed manually.
+---
 
-## Folder map
+## Architecture
+
+```
+Browser (React 19 + Vite SPA)
+   │  HTTPS / Bearer JWT (in-memory + sessionStorage)
+   ▼
+AWS ALB / Nginx Reverse Proxy
+   ├── "/"    ──► Frontend Pod (nginx-unprivileged:1.25-alpine, port 8080)
+   └── "/api" ──► Backend Pod  (Spring Boot 4.2.0 / JDK 27, port 8080)
+                     ├──► Supabase Postgres (Session Pooler, SSL, RLS enabled)
+                     ├──► Supabase Storage  (Private bucket `documents`, AES-256-GCM IVE1 blobs)
+                     └──► SMTP Server       (STARTTLS transactional emails)
+```
+
+### Core Security & Design Principles
+- **Zero-Trust Frontend:** The React SPA communicates exclusively with `/api` and never connects to Supabase directly. Strict CSP (`script-src 'self'`), `noindex`/`nofollow`, `robots.txt` (`Disallow: /`), and no third-party trackers or cookies.
+- **Stateless Auth & RBAC:** Short-lived HS256 JWTs (`60` min default) validated against live database user status/roles on every request, enforced alongside `LegalGateFilter` (`LEGAL_ACCEPTANCE_REQUIRED`), `@PreAuthorize` role gates, and per-case/document `AccessPolicy` across 6 roles (`ADMIN`, `INVESTIGATING_OFFICER`, `PROSECUTOR`, `COURT_CLERK`, `FORENSIC_ANALYST`, `AUDITOR`).
+- **Envelope File Encryption (IVE1):** Uploaded files are validated by content (Apache Tika) and encrypted chunk-by-chunk with AES-256-GCM using per-file 256-bit DEKs wrapped by environment-managed KEKs (`FILE_ENCRYPTION_KEY_<ID>`) before reaching Supabase Storage.
+- **Tamper-Evident Audit Trail:** Append-only hash-chained `audit_log` verified via `public.verify_audit_chain()`.
+
+---
+
+## Repository Structure
 
 ```
 D:\Infoveri\
-  backend\        Spring Boot 4.x Java backend (Maven wrapper), com.legaldms.dmsbackend
-  frontend\       React (Vite) app
-  docs\           DESIGN.md, API_CONTRACT.md, DEPLOYMENT.md
-  legal\          TERMS_AND_CONDITIONS.md, PRIVACY_POLICY.md (do not edit)
-  prompts\        build prompts (do not edit)
-  sql\            SQL files (do not edit)
-  deploy\         Dockerfiles, Kustomize manifests, Jenkinsfile, scripts (outside backend/ and frontend/)
-  .env            REAL secrets (git-ignored; never commit or share)
-  .env.example    variable names, empty values (copy to .env and fill in)
+├── backend\                 Spring Boot 4.2.0 API (Maven wrapper, com.legaldms.dmsbackend)
+├── frontend\                React 19 + Vite + Tailwind CSS v4 SPA
+├── deploy\
+│   ├── docker\              Multi-stage Dockerfiles & hardened nginx.conf
+│   ├── jenkins\             Jenkinsfile.backend (build, test, SonarQube, Trivy, Semgrep, ZAP, EKS)
+│   ├── k8s\                 Kustomize base, prod overlay (ALB Ingress), optional NetworkPolicies
+│   └── scripts\             dev.ps1, build-all.ps1, create-secrets.ps1/.sh, deploy-frontend.sh
+├── docs\                    API_CONTRACT.md, DESIGN.md, THREAT_MODEL.md, SECURITY_REPORT.md, SECURITY.md
+├── legal\                   TERMS_AND_CONDITIONS.md, PRIVACY_POLICY.md (synced into frontend/public/legal)
+├── sql\                     Storage bucket & least-privilege DB role (infoveri_app) SQL scripts
+├── tests\                   Root Playwright E2E tests
+├── docker-compose.yml       Local full-stack container setup (backend:8080, frontend:5173)
+└── .env.example             Environment variable template (copy to .env; never commit .env)
 ```
+
+---
 
 ## Prerequisites
 
-- **JDK 21** (the backend builds and runs on Java 21; Docker and Jenkins use pinned JDK 21 images)
-- **Node LTS** and npm (frontend)
-- **Docker** (with BuildKit enabled: `DOCKER_BUILDKIT=1`)
-- **kubectl** + **kustomize** (Kubernetes)
-- **AWS CLI** + **eksctl** (EKS deploys)
-- A Supabase project with the session-pooler Postgres endpoint and a private Storage bucket
+- **JDK 27** (backend build/runtime; `backend.Dockerfile` uses `eclipse-temurin:27-jdk-alpine` / `27-jre-alpine`)
+- **Node.js 24 LTS** & **npm** (frontend build/tests)
+- **Docker** (with BuildKit: `DOCKER_BUILDKIT=1`) for containerized runs
+- **kubectl** + **kustomize** + **AWS CLI** for EKS deployments
+- **Supabase** project (Postgres session pooler + private `documents` Storage bucket)
 
-## How to run each part
+---
 
-### Backend (local)
+## Local Development
+
+### 1. Configure Environment Variables
+
+Copy `.env.example` to `.env` at the repository root and fill in your Supabase, JWT, and encryption values:
 
 ```powershell
+Copy-Item .env.example .env
+```
+
+Key variables (see [`.env.example`](.env.example) for full details):
+- **Database:** `DB_URL` (`jdbc:postgresql://...?sslmode=require`), `DB_USERNAME`, `DB_PASSWORD`
+- **Supabase Storage:** `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (server-side `service_role` key), `SUPABASE_BUCKET=documents`
+- **Security:** `JWT_SECRET` (base64, ≥32 bytes), `FILE_ENCRYPTION_ACTIVE_KEY_ID=k1`, `FILE_ENCRYPTION_KEY_K1` (base64, 32 bytes)
+- **App / CORS / Legal:** `APP_FRONTEND_URL`, `APP_CORS_ALLOWED_ORIGINS`, `APP_LEGAL_TERMS_VERSION`, `APP_LEGAL_PRIVACY_VERSION`
+- **Frontend (`frontend/.env.local`):** `VITE_API_BASE_URL=http://localhost:8080/api` (defaults to `/api` in production)
+
+### 2. Run Backend & Frontend Locally
+
+**Backend** (`http://localhost:8080`, health at `/actuator/health`):
+```powershell
 cd backend
-$env:SPRING_PROFILES_ACTIVE="dev"
-# Copy .env.example to .env at the repo root and fill in real values first.
+$env:SPRING_PROFILES_ACTIVE = "dev"
 .\mvnw spring-boot:run
 ```
 
-The backend listens on `http://localhost:8080`. Health: `http://localhost:8080/actuator/health`.
-
-### Frontend (local)
-
+**Frontend** (`http://localhost:5173`):
 ```powershell
 cd frontend
 npm install
-npm run dev        # Vite on http://localhost:5173
+npm run dev
 ```
 
-The frontend calls the backend at `VITE_API_BASE_URL` (set in `frontend/.env.local`).
+*(Or run both together with `.\deploy\scripts\dev.ps1`.)*
 
-### Run both together with Docker Compose
+### 3. Run with Docker Compose
 
 ```powershell
-# At the repo root:
 docker compose up --build
 ```
+- **Backend:** `http://localhost:8080`
+- **Frontend (Nginx):** `http://localhost:5173` (health: `/healthz`)
 
-- `backend` on port 8080 (`env_file: .env`)
-- `frontend` (Nginx) on port 8081
-- No database container: the database is Supabase, configured through `.env`.
+---
 
-Then open `http://localhost:8081/` and log in through the frontend.
+## Testing & Quality Checks
 
-## Environment variables
+### Backend
+```powershell
+cd backend
+.\mvnw -B verify
+```
+Runs unit tests, IVE1 encryption tests, `AccessPolicy` tests, `StartupSecretValidatorTest`, `BackendSecurityIntegrationTest`, and packages the production JAR.
 
-The root `.env` holds backend values. `frontend/.env.local` holds only `VITE_API_BASE_URL` so no secret can reach the browser.
+### Frontend
+```powershell
+cd frontend
+npm test        # Vitest unit & integration suite
+npm run lint    # oxlint
+npm audit       # dependency vulnerability check
+npm run build   # production bundle (no source maps)
+```
 
-| Variable | Used by | Notes |
-|---|---|---|
-| `SPRING_PROFILES_ACTIVE` | backend | `dev` locally, `prod` in Kubernetes |
-| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | backend | Supabase Session pooler, `jdbc:postgresql://...?sslmode=require` |
-| `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_BUCKET` | backend | secret key is server-side only |
-| `JWT_SECRET` | backend | base64, at least 32 bytes |
-| `FILE_ENCRYPTION_ACTIVE_KEY_ID`, `FILE_ENCRYPTION_KEY_<ID>` | backend | 32-byte base64 keys; losing a key makes its files unrecoverable |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | backend | first-run only; leave unset after the admin exists |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | backend | optional in dev |
-| `APP_FRONTEND_URL`, `APP_CORS_ALLOWED_ORIGINS` | backend | email links and CORS |
-| `APP_LEGAL_TERMS_VERSION`, `APP_LEGAL_PRIVACY_VERSION` | backend | e.g. `1.0` |
-| `VITE_API_BASE_URL` | frontend, build time | `http://localhost:8080/api` in dev, `/api` in production |
+---
 
-See `.env.example` for names with empty values and one comment per variable.
+## Deployment (AWS EKS)
 
-## How to deploy
+1. Provision Kubernetes secrets from `.env` (never committed, never passed through Jenkins):
+   ```powershell
+   .\deploy\scripts\create-secrets.ps1
+   ```
+   *(Or `./deploy/scripts/create-secrets.sh` on Linux/macOS.)*
+2. Update placeholders in `deploy/k8s/base/configmap.yaml`, `deploy/k8s/overlays/prod/ingress.yaml`, and `deploy/k8s/overlays/prod/kustomization.yaml`.
+3. **Backend:** Trigger `deploy/jenkins/Jenkinsfile.backend` (builds, tests, runs SonarQube + Trivy + optional Semgrep/ZAP, pushes immutable image tag, deploys to EKS).
+4. **Frontend:** Run `./deploy/scripts/deploy-frontend.sh` with an immutable `TAG`.
 
-1. Fill in `.env` from `.env.example` (never commit it).
-2. Build and push images (Jenkins builds the backend; `deploy/scripts/deploy-frontend.sh` builds the frontend).
-3. Create the Kubernetes Secret `infoveri-secrets` from `.env` using `deploy/scripts/create-secrets.ps1` or `create-secrets.sh` (administrator only; Jenkins never handles encryption keys).
-4. Apply Kustomize: `kubectl apply -k deploy/k8s/overlays/prod`.
-5. Full details: `docs/DEPLOYMENT.md`.
+---
 
-## Security
+## Documentation & Security
 
-- No secret or key is stored in Git. `.env` is git-ignored.
-- Encryption keys must be backed up offline outside Git.
-- Jenkins uses scoped credentials (`dockerhub-credentials`, `slack-token`) and a scoped IAM role; it never receives the encryption keys.
-- Do not expose Jenkins, SonarQube, or Prometheus ports publicly.
+- **API Contract:** [docs/API_CONTRACT.md](docs/API_CONTRACT.md)
+- **Design System:** [docs/DESIGN.md](docs/DESIGN.md)
+- **Threat Model:** [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+- **Security Audit Report & Pre-Launch Checklist:** [docs/SECURITY_REPORT.md](docs/SECURITY_REPORT.md)
+- **Contributor Security Guide & Key Rotation:** [docs/SECURITY.md](docs/SECURITY.md)
+- **Least-Privilege DB Role SQL:** [sql/least_privilege_role.sql](sql/least_privilege_role.sql)
