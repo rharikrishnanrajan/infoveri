@@ -52,6 +52,8 @@ lerna-debug.log*
 *.ipr
 *.iws
 .vscode/
+.vscode-test/
+*.code-workspace
 .apt_generated
 .classpath
 .factorypath
@@ -103,8 +105,21 @@ kubeconfig
 kubeconfig.*
 *.kubeconfig
 
-# --- Jenkins / CI ---
+# --- Jenkins / CI / GitHub ---
 /changed-files.txt
+.github/
+
+# --- AI Agents / Skills / Graphify ---
+.agents/
+.claude/
+.claude.json
+.kiro/
+skills-lock.json
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+graphify-out/
+.graphify_*
 
 # --- Temporary ---
 tmp/
