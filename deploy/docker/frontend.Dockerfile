@@ -33,7 +33,7 @@ RUN npm run build
 # -------------------------------------------------------------------
 # Runtime stage: pinned nginxinc/nginx-unprivileged (non-root, port 8080).
 # -------------------------------------------------------------------
-FROM nginxinc/nginx-unprivileged:1.25-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 
 # Serve the built SPA.
 COPY --from=builder /build/dist /usr/share/nginx/html
