@@ -37,6 +37,7 @@ spec:
         prometheus.io/port: "8080"
         prometheus.io/path: "/actuator/prometheus"
     spec:
+      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
       # uid/gid match the non-root `appuser` created in backend.Dockerfile.
       securityContext:

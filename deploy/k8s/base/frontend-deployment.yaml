@@ -30,6 +30,7 @@ spec:
         app.kubernetes.io/name: infoveri-frontend
         app.kubernetes.io/part-of: infoveri
     spec:
+      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 15
       # uid/gid match the `nginx` user in nginxinc/nginx-unprivileged.
       securityContext:
