@@ -143,4 +143,50 @@ class UserAdminServiceTest {
 
         verify(userRepository, never()).save(any());
     }
+
+    @Test
+    void removeInviteDeletesInvitedUserAndAudits() {
+        UUID actorId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        User invited = new User();
+        invited.setId(targetId);
+        invited.setEmail("invited@example.test");
+        invited.setFullName("Invited User");
+        invited.setRole(UserRole.PROSECUTOR);
+        invited.setStatus(UserStatus.INVITED);
+
+        when(userRepository.findWithDepartmentById(targetId)).thenReturn(Optional.of(invited));
+
+        userAdminService.removeInvite(targetId, actorId, "admin@example.test", "127.0.0.1");
+
+        verify(userRepository).delete(invited);
+        verify(auditService).log(
+                org.mockito.ArgumentMatchers.eq(AuditService.Action.USER_INVITE_REVOKED),
+                org.mockito.ArgumentMatchers.eq(actorId),
+                org.mockito.ArgumentMatchers.eq("admin@example.test"),
+                org.mockito.ArgumentMatchers.eq(targetId),
+                org.mockito.ArgumentMatchers.isNull(),
+                any(),
+                org.mockito.ArgumentMatchers.eq("127.0.0.1")
+        );
+    }
+
+    @Test
+    void removeInviteRejectsActiveUsers() {
+        UUID actorId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        User active = new User();
+        active.setId(targetId);
+        active.setEmail("active@example.test");
+        active.setFullName("Active User");
+        active.setRole(UserRole.PROSECUTOR);
+        active.setStatus(UserStatus.ACTIVE);
+
+        when(userRepository.findWithDepartmentById(targetId)).thenReturn(Optional.of(active));
+
+        assertThatThrownBy(() -> userAdminService.removeInvite(targetId, actorId, "admin@example.test", "127.0.0.1"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("invited");
+        verify(userRepository, never()).delete(any(User.class));
+    }
 }

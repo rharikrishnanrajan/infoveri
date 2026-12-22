@@ -21,7 +21,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/audit")
-@PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR')")
+@PreAuthorize("@accessPolicy.hasAuditLogAccess(authentication)")
 public class AuditController {
 
     private final AuditQueryService auditQueryService;

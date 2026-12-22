@@ -5,6 +5,7 @@ import { useAuth } from './useAuth.js'
 export function usePermissions(caseAccess = null) {
   const { user } = useAuth()
   const role = user?.role ?? null
+  const serverPermissions = user?.permissions ?? null
   const accessLevel =
     typeof caseAccess === 'string'
       ? caseAccess
@@ -12,9 +13,9 @@ export function usePermissions(caseAccess = null) {
 
   return useMemo(
     () => ({
-      ...rolePermissions(role),
+      ...rolePermissions(role, serverPermissions),
       ...casePermissions(accessLevel),
     }),
-    [role, accessLevel],
+    [role, serverPermissions, accessLevel],
   )
 }

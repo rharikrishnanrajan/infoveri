@@ -1,15 +1,47 @@
 import { ACCESS_LEVELS, ROLE_NAMES } from './constants.js'
 
-export function rolePermissions(role) {
+export function rolePermissions(role, serverPermissions = null) {
+  if (role === ROLE_NAMES.ADMIN) {
+    return {
+      role,
+      canCreateCase: true,
+      canApprove: true,
+      canViewAudit: true,
+      canViewReports: true,
+      canManageUsers: true,
+      canManageRetention: true,
+      canManageDepartments: true,
+      canManageRoles: true,
+      globalReadAccess: true,
+    }
+  }
+
+  if (serverPermissions && typeof serverPermissions === 'object') {
+    return {
+      role: role ?? null,
+      canCreateCase: Boolean(serverPermissions.canCreateCase),
+      canApprove: Boolean(serverPermissions.canApprove),
+      canViewAudit: Boolean(serverPermissions.canViewAudit),
+      canViewReports: Boolean(serverPermissions.canViewReports),
+      canManageUsers: Boolean(serverPermissions.canManageUsers),
+      canManageRetention: Boolean(serverPermissions.canManageRetention),
+      canManageDepartments: Boolean(serverPermissions.canManageDepartments),
+      canManageRoles: false,
+      globalReadAccess: Boolean(serverPermissions.globalReadAccess),
+    }
+  }
+
   return {
     role: role ?? null,
     canCreateCase: Boolean(role) && role !== ROLE_NAMES.AUDITOR,
-    canApprove: [ROLE_NAMES.ADMIN, ROLE_NAMES.PROSECUTOR, ROLE_NAMES.COURT_CLERK].includes(role),
-    canViewAudit: [ROLE_NAMES.ADMIN, ROLE_NAMES.AUDITOR].includes(role),
-    canViewReports: [ROLE_NAMES.ADMIN, ROLE_NAMES.AUDITOR].includes(role),
-    canManageUsers: role === ROLE_NAMES.ADMIN,
-    canManageRetention: role === ROLE_NAMES.ADMIN,
-    canManageDepartments: role === ROLE_NAMES.ADMIN,
+    canApprove: [ROLE_NAMES.PROSECUTOR, ROLE_NAMES.COURT_CLERK].includes(role),
+    canViewAudit: role === ROLE_NAMES.AUDITOR,
+    canViewReports: role === ROLE_NAMES.AUDITOR,
+    canManageUsers: false,
+    canManageRetention: false,
+    canManageDepartments: false,
+    canManageRoles: false,
+    globalReadAccess: role === ROLE_NAMES.AUDITOR,
   }
 }
 

@@ -4,12 +4,17 @@ import com.legaldms.dmsbackend.domain.Case;
 import com.legaldms.dmsbackend.domain.CaseMember;
 import com.legaldms.dmsbackend.domain.Document;
 import com.legaldms.dmsbackend.domain.DocumentShare;
+import com.legaldms.dmsbackend.domain.RolePermission;
 import com.legaldms.dmsbackend.domain.User;
 import com.legaldms.dmsbackend.domain.enums.AccessLevel;
 import com.legaldms.dmsbackend.domain.enums.ClassificationLevel;
 import com.legaldms.dmsbackend.domain.enums.UserRole;
 import com.legaldms.dmsbackend.repository.CaseMemberRepository;
 import com.legaldms.dmsbackend.repository.DocumentShareRepository;
+import com.legaldms.dmsbackend.service.RolePermissionService;
+import com.legaldms.dmsbackend.web.dto.RolePermissionResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
@@ -26,35 +31,77 @@ public class AccessPolicy {
 
     private final CaseMemberRepository caseMemberRepository;
     private final DocumentShareRepository documentShareRepository;
+    private final RolePermissionService rolePermissionService;
 
     public AccessPolicy(CaseMemberRepository caseMemberRepository, DocumentShareRepository documentShareRepository) {
+        this(caseMemberRepository, documentShareRepository, null);
+    }
+
+    @Autowired
+    public AccessPolicy(CaseMemberRepository caseMemberRepository,
+                        DocumentShareRepository documentShareRepository,
+                        RolePermissionService rolePermissionService) {
         this.caseMemberRepository = caseMemberRepository;
         this.documentShareRepository = documentShareRepository;
+        this.rolePermissionService = rolePermissionService;
+    }
+
+    private RolePermissionResponse permissionsFor(User user) {
+        if (user == null || user.getRole() == null) {
+            return null;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return RolePermissionResponse.from(RolePermission.defaultsFor(UserRole.ADMIN));
+        }
+        if (rolePermissionService != null) {
+            return rolePermissionService.getForRole(user.getRole());
+        }
+        return RolePermissionResponse.from(RolePermission.defaultsFor(user.getRole()));
+    }
+
+    private User extractUser(Authentication authentication) {
+        if (authentication != null && authentication.getPrincipal() instanceof UserPrincipal principal) {
+            return principal.getUser();
+        }
+        return null;
     }
 
     // ==================== CASE ACCESS ====================
 
     /**
-     * ADMIN and AUDITOR can read every case and document without a
-     * membership/classification check; all other roles are filtered.
+     * ADMIN always has global read access; other roles depend on their IAM
+     * role permission configuration (AUDITOR defaults to true).
      */
     public boolean hasGlobalReadAccess(User user) {
-        return user != null && (user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AUDITOR);
+        if (user == null) {
+            return false;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.globalReadAccess();
     }
 
     /**
-     * AUDITOR is read-only across cases, documents, audit log and reports; all
-     * other signed-in roles may open new cases.
+     * Whether the user's role may open new cases.
      */
     public boolean canCreateCase(User user) {
-        return user != null && user.getRole() != UserRole.AUDITOR;
+        if (user == null) {
+            return false;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.canCreateCase();
     }
 
     public boolean canAccessCase(User user, Case caseEntity) {
         if (user == null || caseEntity == null) {
             return false;
         }
-        if (user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AUDITOR) {
+        if (hasGlobalReadAccess(user)) {
             return true;
         }
         if (isLeadOfficer(user, caseEntity)) {
@@ -70,15 +117,17 @@ public class AccessPolicy {
         if (user.getRole() == UserRole.ADMIN) {
             return AccessLevel.EDIT;
         }
-        if (user.getRole() == UserRole.AUDITOR) {
-            return AccessLevel.VIEW;
-        }
         if (isLeadOfficer(user, caseEntity)) {
             return AccessLevel.EDIT;
         }
-        return caseMemberRepository.findByCaseEntityAndUser(caseEntity, user)
-                .map(m -> m.getAccess())
-                .orElse(null);
+        Optional<CaseMember> membership = caseMemberRepository.findByCaseEntityAndUser(caseEntity, user);
+        if (membership.isPresent()) {
+            return membership.get().getAccess();
+        }
+        if (hasGlobalReadAccess(user)) {
+            return AccessLevel.VIEW;
+        }
+        return null;
     }
 
     public boolean canUploadToCase(User user, Case caseEntity) {
@@ -128,7 +177,7 @@ public class AccessPolicy {
         if (user == null || caseEntity == null || !canAccessCase(user, caseEntity)) {
             return false;
         }
-        if (user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AUDITOR) {
+        if (hasGlobalReadAccess(user)) {
             return true;
         }
         if (isLeadOfficer(user, caseEntity)) {
@@ -188,7 +237,7 @@ public class AccessPolicy {
                 || classification == ClassificationLevel.CONFIDENTIAL) {
             return true;
         }
-        if (user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AUDITOR) {
+        if (hasGlobalReadAccess(user)) {
             return true;
         }
         if (isLeadOfficer(user, caseEntity)) {
@@ -230,23 +279,58 @@ public class AccessPolicy {
         if (user == null) {
             return false;
         }
-        return user.getRole() == UserRole.PROSECUTOR
-                || user.getRole() == UserRole.COURT_CLERK
-                || user.getRole() == UserRole.ADMIN;
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.canApprove();
     }
 
     // ==================== USER MANAGEMENT ====================
 
     public boolean canManageUsers(User user) {
-        return user != null && user.getRole() == UserRole.ADMIN;
+        if (user == null) {
+            return false;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.canManageUsers();
+    }
+
+    public boolean hasManageUsersAccess(Authentication authentication) {
+        return canManageUsers(extractUser(authentication));
     }
 
     public boolean canManageDepartments(User user) {
-        return user != null && user.getRole() == UserRole.ADMIN;
+        if (user == null) {
+            return false;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.canManageDepartments();
+    }
+
+    public boolean hasManageDepartmentsAccess(Authentication authentication) {
+        return canManageDepartments(extractUser(authentication));
     }
 
     public boolean canManageRetentionPolicies(User user) {
-        return user != null && user.getRole() == UserRole.ADMIN;
+        if (user == null) {
+            return false;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.canManageRetention();
+    }
+
+    public boolean hasManageRetentionAccess(Authentication authentication) {
+        return canManageRetentionPolicies(extractUser(authentication));
     }
 
     public boolean canViewRetentionPolicies(User user) {
@@ -256,10 +340,32 @@ public class AccessPolicy {
     // ==================== AUDIT/REPORTS ====================
 
     public boolean canViewAuditLog(User user) {
-        return user != null && (user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AUDITOR);
+        if (user == null) {
+            return false;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.canViewAudit();
+    }
+
+    public boolean hasAuditLogAccess(Authentication authentication) {
+        return canViewAuditLog(extractUser(authentication));
     }
 
     public boolean canViewReports(User user) {
-        return user != null && (user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AUDITOR);
+        if (user == null) {
+            return false;
+        }
+        if (user.getRole() == UserRole.ADMIN) {
+            return true;
+        }
+        RolePermissionResponse perms = permissionsFor(user);
+        return perms != null && perms.canViewReports();
+    }
+
+    public boolean hasReportsAccess(Authentication authentication) {
+        return canViewReports(extractUser(authentication));
     }
 }

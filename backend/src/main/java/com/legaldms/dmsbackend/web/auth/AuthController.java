@@ -1,5 +1,6 @@
 package com.legaldms.dmsbackend.web.auth;
 
+import com.legaldms.dmsbackend.domain.RolePermission;
 import com.legaldms.dmsbackend.domain.User;
 import com.legaldms.dmsbackend.domain.enums.UserStatus;
 import com.legaldms.dmsbackend.security.ClientIpResolver;
@@ -10,14 +11,17 @@ import com.legaldms.dmsbackend.service.AccountLockService;
 import com.legaldms.dmsbackend.service.AuditService;
 import com.legaldms.dmsbackend.service.AuthRateLimitService;
 import com.legaldms.dmsbackend.service.LegalAcceptanceService;
+import com.legaldms.dmsbackend.service.RolePermissionService;
 import com.legaldms.dmsbackend.service.UserService;
 import com.legaldms.dmsbackend.web.dto.ErrorResponse;
 import com.legaldms.dmsbackend.web.dto.ForgotPasswordRequest;
 import com.legaldms.dmsbackend.web.dto.LoginRequest;
 import com.legaldms.dmsbackend.web.dto.LoginResponse;
 import com.legaldms.dmsbackend.web.dto.ResetPasswordRequest;
+import com.legaldms.dmsbackend.web.dto.RolePermissionResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -58,6 +62,7 @@ public class AuthController {
     private final LegalAcceptanceService legalAcceptanceService;
     private final AccountLockService accountLockService;
     private final AuthRateLimitService rateLimitService;
+    private final RolePermissionService rolePermissionService;
 
     public AuthController(AuthenticationManager authenticationManager,
                           JwtService jwtService,
@@ -66,6 +71,19 @@ public class AuthController {
                           LegalAcceptanceService legalAcceptanceService,
                           AccountLockService accountLockService,
                           AuthRateLimitService rateLimitService) {
+        this(authenticationManager, jwtService, userService, auditService,
+                legalAcceptanceService, accountLockService, rateLimitService, null);
+    }
+
+    @Autowired
+    public AuthController(AuthenticationManager authenticationManager,
+                          JwtService jwtService,
+                          UserService userService,
+                          AuditService auditService,
+                          LegalAcceptanceService legalAcceptanceService,
+                          AccountLockService accountLockService,
+                          AuthRateLimitService rateLimitService,
+                          RolePermissionService rolePermissionService) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.userService = userService;
@@ -73,6 +91,14 @@ public class AuthController {
         this.legalAcceptanceService = legalAcceptanceService;
         this.accountLockService = accountLockService;
         this.rateLimitService = rateLimitService;
+        this.rolePermissionService = rolePermissionService;
+    }
+
+    private Map<String, Boolean> permissionsFor(User user) {
+        if (rolePermissionService != null) {
+            return rolePermissionService.getForRole(user.getRole()).toPermissionMap();
+        }
+        return RolePermissionResponse.from(RolePermission.defaultsFor(user.getRole())).toPermissionMap();
     }
 
     @PostMapping("/login")
@@ -148,7 +174,7 @@ public class AuthController {
         return ResponseEntity.ok(new LoginResponse(
                 token,
                 expiresAt,
-                LoginResponse.UserDto.from(authenticatedUser),
+                LoginResponse.UserDto.from(authenticatedUser, permissionsFor(authenticatedUser)),
                 legalAccepted
         ));
     }
@@ -158,7 +184,8 @@ public class AuthController {
         if (authentication == null || !(authentication.getPrincipal() instanceof UserPrincipal principal)) {
             return error(401, "Unauthorized", "Not authenticated", null, "/api/auth/me");
         }
-        return ResponseEntity.ok(LoginResponse.UserDto.from(principal.getUser()));
+        User user = principal.getUser();
+        return ResponseEntity.ok(LoginResponse.UserDto.from(user, permissionsFor(user)));
     }
 
     @PostMapping("/forgot-password")

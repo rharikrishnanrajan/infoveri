@@ -76,7 +76,8 @@ class BackendSecurityIntegrationTest {
                         .replace("{id}", UUID.randomUUID().toString())
                         .replace("{userId}", UUID.randomUUID().toString())
                         .replace("{versionId}", UUID.randomUUID().toString())
-                        .replace("{shareId}", UUID.randomUUID().toString());
+                        .replace("{shareId}", UUID.randomUUID().toString())
+                        .replace("{role}", "PROSECUTOR");
                 for (RequestMethod method : methods) {
                     HttpMethod httpMethod = HttpMethod.valueOf(method.name());
                     mockMvc.perform(MockMvcRequestBuilders.request(httpMethod, resolvedPath))

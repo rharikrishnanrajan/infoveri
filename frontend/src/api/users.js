@@ -50,11 +50,40 @@ export async function inviteUser({ email, fullName, role, departmentId, badgeId 
   return data
 }
 
-export async function patchUser(userId, { role, status, departmentId }) {
+export async function patchUser(userId, { role, status, departmentId, clearDepartment }) {
   const { data } = await api.patch(`/users/${encodeURIComponent(userId)}`, {
     role,
     status,
     departmentId,
+    clearDepartment,
   })
+  return data
+}
+
+export async function removeUserInvite(userId) {
+  await api.delete(`/users/${encodeURIComponent(userId)}/invite`)
+}
+
+export async function listDepartments() {
+  const { data } = await api.get('/departments')
+  return data
+}
+
+export async function createDepartment({ name }) {
+  const { data } = await api.post('/departments', { name })
+  return data
+}
+
+export async function deleteDepartment(departmentId) {
+  await api.delete(`/departments/${encodeURIComponent(departmentId)}`)
+}
+
+export async function listRolePermissions() {
+  const { data } = await api.get('/roles/permissions')
+  return data
+}
+
+export async function updateRolePermissions(role, permissions) {
+  const { data } = await api.put(`/roles/permissions/${encodeURIComponent(role)}`, permissions)
   return data
 }

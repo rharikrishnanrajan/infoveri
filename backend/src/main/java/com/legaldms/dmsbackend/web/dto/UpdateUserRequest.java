@@ -8,6 +8,10 @@ import java.util.UUID;
 public record UpdateUserRequest(
         UserRole role,
         UserStatus status,
-        UUID departmentId
+        UUID departmentId,
+        Boolean clearDepartment
 ) {
+    public UpdateUserRequest(UserRole role, UserStatus status, UUID departmentId) {
+        this(role, status, departmentId, Boolean.FALSE);
+    }
 }

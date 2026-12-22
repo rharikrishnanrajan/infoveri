@@ -17,6 +17,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,7 +42,7 @@ public class UserController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@accessPolicy.hasManageUsersAccess(authentication)")
     public PageResponse<UserResponse> list(@RequestParam(required = false) String q,
                                            @RequestParam(required = false) UserRole role,
                                            @RequestParam(required = false) UserStatus status,
@@ -56,15 +57,35 @@ public class UserController {
     }
 
     @PostMapping("/invite")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@accessPolicy.hasManageUsersAccess(authentication)")
     public ResponseEntity<UserResponse> invite(@Valid @RequestBody InviteUserRequest request,
+                                               Authentication authentication,
                                                HttpServletRequest httpRequest) {
-        UserResponse created = userAdminService.invite(request, ClientIpResolver.resolve(httpRequest));
+        UserPrincipal principal = CurrentUser.require(authentication);
+        UserResponse created = userAdminService.invite(
+                request,
+                principal.getId(),
+                principal.getUsername(),
+                ClientIpResolver.resolve(httpRequest));
         return ResponseEntity.created(URI.create("/api/users/" + created.id())).body(created);
     }
 
+    @DeleteMapping("/{id}/invite")
+    @PreAuthorize("@accessPolicy.hasManageUsersAccess(authentication)")
+    public ResponseEntity<Void> removeInvite(@PathVariable UUID id,
+                                             Authentication authentication,
+                                             HttpServletRequest httpRequest) {
+        UserPrincipal principal = CurrentUser.require(authentication);
+        userAdminService.removeInvite(
+                id,
+                principal.getId(),
+                principal.getUsername(),
+                ClientIpResolver.resolve(httpRequest));
+        return ResponseEntity.noContent().build();
+    }
+
     @PatchMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@accessPolicy.hasManageUsersAccess(authentication)")
     public UserResponse update(@PathVariable UUID id,
                                @RequestBody UpdateUserRequest request,
                                Authentication authentication,

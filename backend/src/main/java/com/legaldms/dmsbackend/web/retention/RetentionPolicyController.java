@@ -46,7 +46,7 @@ public class RetentionPolicyController {
     }
 
     @PostMapping("/retention-policies")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@accessPolicy.hasManageRetentionAccess(authentication)")
     public ResponseEntity<RetentionPolicyResponse> create(@Valid @RequestBody RetentionPolicyRequest request,
                                                           Authentication authentication,
                                                           HttpServletRequest httpRequest) {
@@ -57,7 +57,7 @@ public class RetentionPolicyController {
     }
 
     @PutMapping("/retention-policies/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@accessPolicy.hasManageRetentionAccess(authentication)")
     public RetentionPolicyResponse update(@PathVariable UUID id,
                                           @Valid @RequestBody RetentionPolicyRequest request,
                                           Authentication authentication,

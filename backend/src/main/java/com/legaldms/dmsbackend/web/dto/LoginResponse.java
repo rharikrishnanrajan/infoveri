@@ -5,6 +5,7 @@ import com.legaldms.dmsbackend.domain.enums.UserRole;
 import com.legaldms.dmsbackend.domain.enums.UserStatus;
 
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 public record LoginResponse(
@@ -21,9 +22,14 @@ public record LoginResponse(
             String department,
             UserStatus status,
             boolean twoFactorEnabled,
-            String keyFingerprint
+            String keyFingerprint,
+            Map<String, Boolean> permissions
     ) {
         public static UserDto from(User user) {
+            return from(user, null);
+        }
+
+        public static UserDto from(User user, Map<String, Boolean> permissions) {
             String department = user.getDepartment() != null ? user.getDepartment().getName() : null;
             return new UserDto(
                     user.getId(),
@@ -33,7 +39,8 @@ public record LoginResponse(
                     department,
                     user.getStatus(),
                     user.getTwoFactorEnabled() != null && user.getTwoFactorEnabled(),
-                    user.getKeyFingerprint()
+                    user.getKeyFingerprint(),
+                    permissions
             );
         }
     }

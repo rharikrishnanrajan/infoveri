@@ -23,7 +23,7 @@ import java.time.OffsetDateTime;
 
 @RestController
 @RequestMapping("/api/reports")
-@PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR')")
+@PreAuthorize("@accessPolicy.hasReportsAccess(authentication)")
 public class ReportController {
 
     private final ReportService reportService;

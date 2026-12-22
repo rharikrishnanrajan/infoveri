@@ -10,7 +10,24 @@ import { Select } from '../../components/Select.jsx'
 import { EmptyState } from '../../components/EmptyState.jsx'
 import { HashText } from '../../components/HashText.jsx'
 
-const ACTIONS = ['LOGIN', 'UPLOAD', 'DOWNLOAD', 'CREATE_CASE', 'SHARE', 'APPROVE', 'REJECT', 'LEGAL_HOLD', 'INVITE']
+const ACTIONS = [
+  'LOGIN_SUCCESS',
+  'LOGIN_FAILURE',
+  'USER_INVITED',
+  'USER_INVITE_REVOKED',
+  'USER_UPDATED',
+  'DEPARTMENT_CREATED',
+  'DEPARTMENT_DELETED',
+  'ROLE_PERMISSIONS_UPDATED',
+  'CASE_CREATED',
+  'DOCUMENT_CREATED',
+  'DOCUMENT_VERSION_UPLOADED',
+  'DOCUMENT_DOWNLOADED',
+  'DOCUMENT_SHARED',
+  'APPROVAL_APPROVED',
+  'APPROVAL_REJECTED',
+  'LEGAL_HOLD_PLACED',
+]
 
 export default function AuditLogPage() {
   const [verified, setVerified] = useState(null)

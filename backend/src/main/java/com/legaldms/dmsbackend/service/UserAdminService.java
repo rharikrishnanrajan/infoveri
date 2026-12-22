@@ -107,6 +107,13 @@ public class UserAdminService {
     }
 
     public UserResponse invite(InviteUserRequest request, String ipAddress) {
+        return invite(request, null, null, ipAddress);
+    }
+
+    public UserResponse invite(InviteUserRequest request,
+                               UUID actorId,
+                               String actorEmail,
+                               String ipAddress) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new ConflictException("Email already exists");
@@ -140,7 +147,44 @@ public class UserAdminService {
         user = userRepository.save(user);
 
         userService.issueSetPasswordLink(user, "invite", ipAddress);
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("targetUserId", user.getId().toString());
+        details.put("targetEmail", user.getEmail());
+        details.put("targetFullName", user.getFullName());
+        details.put("role", user.getRole().name());
+        if (department != null) {
+            details.put("departmentId", department.getId().toString());
+            details.put("departmentName", department.getName());
+        }
+        auditService.log(AuditService.Action.USER_INVITED,
+                actorId, actorEmail, user.getId(), null, details, ipAddress);
+
         return UserResponse.from(user);
+    }
+
+    public void removeInvite(UUID userId, UUID actorId, String actorEmail, String ipAddress) {
+        User user = userRepository.findWithDepartmentById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+        if (user.getStatus() != UserStatus.INVITED) {
+            throw new ConflictException("Only pending invited users can have their invite removed");
+        }
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("targetUserId", user.getId().toString());
+        details.put("targetEmail", user.getEmail());
+        details.put("targetFullName", user.getFullName());
+        details.put("role", user.getRole().name());
+        details.put("previousStatus", user.getStatus().name());
+        if (user.getDepartment() != null) {
+            details.put("departmentId", user.getDepartment().getId().toString());
+            details.put("departmentName", user.getDepartment().getName());
+        }
+
+        userRepository.delete(user);
+
+        auditService.log(AuditService.Action.USER_INVITE_REVOKED,
+                actorId, actorEmail, user.getId(), null, details, ipAddress);
     }
 
     public UserResponse update(UUID userId, UpdateUserRequest request) {
@@ -186,11 +230,22 @@ public class UserAdminService {
                 accountLockService.clearLock(user.getId());
             }
         }
-        if (request.departmentId() != null) {
+        if (Boolean.TRUE.equals(request.clearDepartment())) {
+            if (user.getDepartment() != null) {
+                changes.put("previousDepartmentId", user.getDepartment().getId().toString());
+                changes.put("departmentId", null);
+                user.setDepartment(null);
+            }
+        } else if (request.departmentId() != null) {
             Department department = departmentRepository.findById(request.departmentId())
                     .orElseThrow(() -> new EntityNotFoundException("Department not found"));
-            user.setDepartment(department);
-            changes.put("departmentId", department.getId().toString());
+            if (user.getDepartment() == null || !department.getId().equals(user.getDepartment().getId())) {
+                if (user.getDepartment() != null) {
+                    changes.put("previousDepartmentId", user.getDepartment().getId().toString());
+                }
+                changes.put("departmentId", department.getId().toString());
+                user.setDepartment(department);
+            }
         }
         User saved = userRepository.save(user);
         if (!changes.isEmpty()) {
