@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
   Lock,
+  Mail,
   Plus,
   Search,
   ShieldCheck,
@@ -19,7 +20,9 @@ import {
   listRolePermissions,
   listUsers,
   patchUser,
+  removeUser,
   removeUserInvite,
+  resendUserInvite,
   updateRolePermissions,
 } from '../../api/users.js'
 import { toApiError } from '../../api/errors.js'
@@ -103,6 +106,7 @@ export default function UsersPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteTargetToRemove, setInviteTargetToRemove] = useState(null)
+  const [userTargetToRemove, setUserTargetToRemove] = useState(null)
   const [departmentToRemove, setDepartmentToRemove] = useState(null)
   const [newDepartmentName, setNewDepartmentName] = useState('')
   const [formData, setFormData] = useState({
@@ -219,6 +223,47 @@ export default function UsersPage() {
     onError: (err) => {
       toast.error({
         title: 'Unable to remove invite',
+        description: toApiError(err).message,
+      })
+    },
+  })
+
+  const resendInviteMutation = useMutation({
+    mutationFn: (userId) => resendUserInvite(userId),
+    onSuccess: (data) => {
+      if (data?.emailDelivery === 'failed') {
+        toast.warning({
+          title: 'Email delivery failed',
+          description: 'The invite token was refreshed, but SMTP delivery failed. Check backend mail settings.',
+        })
+      } else {
+        toast.success({
+          title: 'Invite re-sent',
+          description: 'A fresh invitation link was sent via email and recorded in the audit log.',
+        })
+      }
+    },
+    onError: (err) => {
+      toast.error({
+        title: 'Unable to resend invite',
+        description: toApiError(err).message,
+      })
+    },
+  })
+
+  const removeUserMutation = useMutation({
+    mutationFn: (userId) => removeUser(userId),
+    onSuccess: () => {
+      setUserTargetToRemove(null)
+      refetchUsers()
+      toast.success({
+        title: 'User removed',
+        description: 'Disabled account removed and recorded in the audit log.',
+      })
+    },
+    onError: (err) => {
+      toast.error({
+        title: 'Unable to remove user',
         description: toApiError(err).message,
       })
     },
@@ -448,14 +493,37 @@ export default function UsersPage() {
                             </Select>
 
                             {isInvited && (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  loading={resendInviteMutation.isPending}
+                                  onClick={() => resendInviteMutation.mutate(u.id)}
+                                >
+                                  <Mail className="size-4" aria-hidden="true" />
+                                  Resend invite
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => setInviteTargetToRemove(u)}
+                                >
+                                  <UserMinus className="size-4" aria-hidden="true" />
+                                  Remove invite
+                                </Button>
+                              </>
+                            )}
+                            {!isSelf && u.status === 'DISABLED' && (
                               <Button
                                 type="button"
                                 variant="destructive"
                                 size="sm"
-                                onClick={() => setInviteTargetToRemove(u)}
+                                onClick={() => setUserTargetToRemove(u)}
                               >
-                                <UserMinus className="size-4" aria-hidden="true" />
-                                Remove invite
+                                <Trash2 className="size-4" aria-hidden="true" />
+                                Remove
                               </Button>
                             )}
                           </div>
@@ -733,6 +801,23 @@ export default function UsersPage() {
         tone="destructive"
         loading={removeInviteMutation.isPending}
         onConfirm={() => removeInviteMutation.mutateAsync(inviteTargetToRemove.id)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(userTargetToRemove)}
+        onOpenChange={(open) => {
+          if (!open) setUserTargetToRemove(null)
+        }}
+        title="Remove disabled user"
+        description={
+          userTargetToRemove
+            ? `Remove ${userTargetToRemove.fullName} (${userTargetToRemove.email})? Accounts without authored cases, documents, or approvals will be deleted and the action will be recorded in the audit log.`
+            : ''
+        }
+        confirmLabel="Remove user"
+        tone="destructive"
+        loading={removeUserMutation.isPending}
+        onConfirm={() => removeUserMutation.mutateAsync(userTargetToRemove.id)}
       />
 
       <ConfirmDialog

@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -68,6 +69,34 @@ public class UserController {
                 principal.getUsername(),
                 ClientIpResolver.resolve(httpRequest));
         return ResponseEntity.created(URI.create("/api/users/" + created.id())).body(created);
+    }
+
+    @PostMapping("/{id}/resend-invite")
+    @PreAuthorize("@accessPolicy.hasManageUsersAccess(authentication)")
+    public Map<String, String> resendInvite(@PathVariable UUID id,
+                                            Authentication authentication,
+                                            HttpServletRequest httpRequest) {
+        UserPrincipal principal = CurrentUser.require(authentication);
+        String delivery = userAdminService.resendInvite(
+                id,
+                principal.getId(),
+                principal.getUsername(),
+                ClientIpResolver.resolve(httpRequest));
+        return Map.of("emailDelivery", delivery);
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("@accessPolicy.hasManageUsersAccess(authentication)")
+    public ResponseEntity<Void> removeUser(@PathVariable UUID id,
+                                           Authentication authentication,
+                                           HttpServletRequest httpRequest) {
+        UserPrincipal principal = CurrentUser.require(authentication);
+        userAdminService.removeUser(
+                id,
+                principal.getId(),
+                principal.getUsername(),
+                ClientIpResolver.resolve(httpRequest));
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}/invite")

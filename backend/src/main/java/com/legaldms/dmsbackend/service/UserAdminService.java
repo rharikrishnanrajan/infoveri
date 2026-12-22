@@ -13,6 +13,7 @@ import com.legaldms.dmsbackend.web.dto.UserResponse;
 import com.legaldms.dmsbackend.web.dto.PageResponse;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -185,6 +186,66 @@ public class UserAdminService {
 
         auditService.log(AuditService.Action.USER_INVITE_REVOKED,
                 actorId, actorEmail, user.getId(), null, details, ipAddress);
+    }
+
+    public String resendInvite(UUID userId, UUID actorId, String actorEmail, String ipAddress) {
+        User user = userRepository.findWithDepartmentById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+        if (user.getStatus() != UserStatus.INVITED) {
+            throw new ConflictException("Only pending invited users can be re-invited");
+        }
+
+        EmailService.DeliveryOutcome delivery = userService.issueSetPasswordLink(user, "invite", ipAddress);
+        String deliveryValue = delivery != null ? delivery.getAuditValue() : "failed";
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("targetUserId", user.getId().toString());
+        details.put("targetEmail", user.getEmail());
+        details.put("delivery", deliveryValue);
+        auditService.log(AuditService.Action.USER_INVITE_RESENT,
+                actorId, actorEmail, user.getId(), null, details, ipAddress);
+        return deliveryValue;
+    }
+
+    public void removeUser(UUID userId, UUID actorId, String actorEmail, String ipAddress) {
+        if (actorId != null && actorId.equals(userId)) {
+            throw new ConflictException("Administrators cannot remove their own account");
+        }
+        User user = userRepository.findWithDepartmentById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+        if (user.getStatus() == UserStatus.ACTIVE) {
+            throw new ConflictException("Disable an active user before removing them");
+        }
+        if (user.getRole() == UserRole.ADMIN
+                && userRepository.countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE) <= 1
+                && user.getStatus() == UserStatus.ACTIVE) {
+            throw new ConflictException("Cannot remove the last active administrator");
+        }
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("targetUserId", user.getId().toString());
+        details.put("targetEmail", user.getEmail());
+        details.put("targetFullName", user.getFullName());
+        details.put("role", user.getRole().name());
+        details.put("previousStatus", user.getStatus().name());
+        if (user.getDepartment() != null) {
+            details.put("departmentId", user.getDepartment().getId().toString());
+            details.put("departmentName", user.getDepartment().getName());
+        }
+
+        AuditService.Action action = user.getStatus() == UserStatus.INVITED
+                ? AuditService.Action.USER_INVITE_REVOKED
+                : AuditService.Action.USER_REMOVED;
+
+        try {
+            userRepository.delete(user);
+            userRepository.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException(
+                    "Cannot remove user who has authored cases, documents, or approvals; keep account disabled instead");
+        }
+
+        auditService.log(action, actorId, actorEmail, user.getId(), null, details, ipAddress);
     }
 
     public UserResponse update(UUID userId, UpdateUserRequest request) {

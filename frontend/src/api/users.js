@@ -64,6 +64,15 @@ export async function removeUserInvite(userId) {
   await api.delete(`/users/${encodeURIComponent(userId)}/invite`)
 }
 
+export async function resendUserInvite(userId) {
+  const { data } = await api.post(`/users/${encodeURIComponent(userId)}/resend-invite`)
+  return data
+}
+
+export async function removeUser(userId) {
+  await api.delete(`/users/${encodeURIComponent(userId)}`)
+}
+
 export async function listDepartments() {
   const { data } = await api.get('/departments')
   return data

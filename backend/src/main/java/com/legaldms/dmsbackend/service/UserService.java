@@ -113,7 +113,7 @@ public class UserService {
      * hash is stored), delivers the link by email (or logs it in log-only
      * mode), and writes the audit entry.
      */
-    public void issueSetPasswordLink(User user, String purpose, String ipAddress) {
+    public EmailService.DeliveryOutcome issueSetPasswordLink(User user, String purpose, String ipAddress) {
         tokenRepository.deleteByUserAndUsedAtIsNull(user);
 
         byte[] tokenBytes = new byte[RESET_TOKEN_BYTES];
@@ -140,6 +140,7 @@ public class UserService {
             notificationService.create(user, NotificationService.TYPE_PASSWORD_RESET_REQUESTED,
                     "A password reset was requested for your account.", null);
         }
+        return delivery != null ? delivery : EmailService.DeliveryOutcome.FAILED;
     }
 
     public void resetPassword(String token, String newPassword, String ipAddress) {
