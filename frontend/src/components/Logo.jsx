@@ -43,7 +43,7 @@ export function Logo({ size = 'md', showWordmark = true, glow = false, className
         <span
           className={cn(
             'inline-flex shrink-0 items-center justify-center text-cyan',
-            size === 'loading' ? 'rounded-card' : 'rounded-nav bg-gradient-to-br from-purple to-purple-bright',
+            size === 'loading' ? 'rounded-card' : 'rounded-nav bg-linear-to-br from-purple to-purple-bright',
             glow ? 'shadow-logo' : '',
             ICON_SIZES[size],
           )}
