@@ -30,7 +30,15 @@ export function Logo({ size = 'md', showWordmark = true, glow = false, className
   return (
     <span className={cn('inline-flex items-center gap-3', className)}>
       {logoSrc ? (
-        <img src={logoSrc} alt="" className={cn('shrink-0 object-contain', ICON_SIZES[size])} />
+        <img
+          src={logoSrc}
+          alt=""
+          className={cn(
+            'shrink-0 object-contain',
+            size === 'loading' ? 'rounded-card' : 'rounded-nav',
+            ICON_SIZES[size],
+          )}
+        />
       ) : (
         <span
           className={cn(
