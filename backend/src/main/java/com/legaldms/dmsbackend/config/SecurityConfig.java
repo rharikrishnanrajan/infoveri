@@ -1,5 +1,6 @@
 package com.legaldms.dmsbackend.config;
 
+import com.legaldms.dmsbackend.security.AccessPolicy;
 import com.legaldms.dmsbackend.security.CustomUserDetailsService;
 import com.legaldms.dmsbackend.security.JwtAuthenticationFilter;
 import com.legaldms.dmsbackend.security.LegalGateFilter;
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -36,15 +38,18 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final CustomUserDetailsService userDetailsService;
     private final LegalGateFilter legalGateFilter;
+    private final AccessPolicy accessPolicy;
     private final List<String> corsAllowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                           CustomUserDetailsService userDetailsService,
                           LegalGateFilter legalGateFilter,
+                          AccessPolicy accessPolicy,
                           CorsProperties corsProperties) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.userDetailsService = userDetailsService;
         this.legalGateFilter = legalGateFilter;
+        this.accessPolicy = accessPolicy;
         this.corsAllowedOrigins = corsProperties.getAllowedOrigins() != null
                 ? corsProperties.getAllowedOrigins()
                 : List.of();
@@ -80,6 +85,20 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/users/lookup").authenticated()
                         .requestMatchers("/api/users/me/**").authenticated()
+                        .requestMatchers("/api/users/**").access((authentication, ctx) ->
+                                new AuthorizationDecision(accessPolicy.hasManageUsersAccess(authentication.get())))
+                        .requestMatchers(HttpMethod.POST, "/api/departments").access((authentication, ctx) ->
+                                new AuthorizationDecision(accessPolicy.hasManageDepartmentsAccess(authentication.get())))
+                        .requestMatchers(HttpMethod.DELETE, "/api/departments/**").access((authentication, ctx) ->
+                                new AuthorizationDecision(accessPolicy.hasManageDepartmentsAccess(authentication.get())))
+                        .requestMatchers(HttpMethod.POST, "/api/retention-policies").access((authentication, ctx) ->
+                                new AuthorizationDecision(accessPolicy.hasManageRetentionAccess(authentication.get())))
+                        .requestMatchers(HttpMethod.PUT, "/api/retention-policies/*").access((authentication, ctx) ->
+                                new AuthorizationDecision(accessPolicy.hasManageRetentionAccess(authentication.get())))
+                        .requestMatchers("/api/audit/**").access((authentication, ctx) ->
+                                new AuthorizationDecision(accessPolicy.hasAuditLogAccess(authentication.get())))
+                        .requestMatchers("/api/reports/**").access((authentication, ctx) ->
+                                new AuthorizationDecision(accessPolicy.hasReportsAccess(authentication.get())))
                         .requestMatchers("/api/roles/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )

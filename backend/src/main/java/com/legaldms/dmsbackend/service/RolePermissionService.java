@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.UUID;
 
 @Service
-@Transactional
 public class RolePermissionService {
 
     private final RolePermissionRepository rolePermissionRepository;
@@ -29,7 +28,6 @@ public class RolePermissionService {
         this.auditService = auditService;
     }
 
-    @Transactional(readOnly = true)
     public List<RolePermissionResponse> listAll() {
         Map<UserRole, RolePermission> stored = new EnumMap<>(UserRole.class);
         try {
@@ -45,7 +43,6 @@ public class RolePermissionService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public RolePermissionResponse getForRole(UserRole role) {
         if (role == null) {
             return null;
@@ -62,6 +59,7 @@ public class RolePermissionService {
         }
     }
 
+    @Transactional
     public RolePermissionResponse update(UserRole role,
                                        UpdateRolePermissionRequest request,
                                        UUID actorId,
