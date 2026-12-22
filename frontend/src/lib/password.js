@@ -7,8 +7,7 @@ export function evaluatePasswordStrength(password) {
   }
 
   const checks = {
-    length: value.length >= 8,
-    long: value.length >= 12,
+    length: value.length >= 12,
     caseMix: /[a-z]/.test(value) && /[A-Z]/.test(value),
     number: /\d/.test(value),
     symbol: /[^A-Za-z0-9]/.test(value),
@@ -26,5 +25,5 @@ export function evaluatePasswordStrength(password) {
 }
 
 function emptyChecks() {
-  return { length: false, long: false, caseMix: false, number: false, symbol: false }
+  return { length: false, caseMix: false, number: false, symbol: false }
 }

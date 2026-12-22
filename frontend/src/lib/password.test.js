@@ -15,11 +15,11 @@ describe('password strength', () => {
   })
 
   it('increases with length, case mix, numbers and symbols', () => {
-    expect(evaluatePasswordStrength('abcdefgh').label).toBe('Weak')
-    expect(evaluatePasswordStrength('Abcdefgh').label).toBe('Fair')
-    expect(evaluatePasswordStrength('Abcdefg1').label).toBe('Good')
-    expect(evaluatePasswordStrength('Abcdefg1!').label).toBe('Strong')
-    expect(evaluatePasswordStrength('Abcdefg1!').percent).toBe(100)
+    expect(evaluatePasswordStrength('abcdefghijkl').label).toBe('Weak')
+    expect(evaluatePasswordStrength('Abcdefghijkl').label).toBe('Fair')
+    expect(evaluatePasswordStrength('Abcdefghijk1').label).toBe('Good')
+    expect(evaluatePasswordStrength('Abcdefghij1!').label).toBe('Strong')
+    expect(evaluatePasswordStrength('Abcdefghij1!').percent).toBe(100)
   })
 })
 
@@ -51,7 +51,7 @@ describe('auth validation schemas', () => {
 
   it('accepts a valid reset form', () => {
     expect(
-      resetPasswordSchema.safeParse({ newPassword: 'ValidPass1!', confirmPassword: 'ValidPass1!' })
+      resetPasswordSchema.safeParse({ newPassword: 'ValidPass123!', confirmPassword: 'ValidPass123!' })
         .success,
     ).toBe(true)
   })

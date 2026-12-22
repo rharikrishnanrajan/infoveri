@@ -9,6 +9,7 @@ import { Input } from '../../components/Input.jsx'
 import { Select } from '../../components/Select.jsx'
 import { EmptyState } from '../../components/EmptyState.jsx'
 import { HashText } from '../../components/HashText.jsx'
+import { formatDateTime } from '../../lib/formatters.js'
 
 const ACTIONS = [
   'LOGIN_SUCCESS',
@@ -32,7 +33,8 @@ const ACTIONS = [
 ]
 
 export default function AuditLogPage() {
-  const [verified, setVerified] = useState(null)
+  const [verifyResult, setVerifyResult] = useState(null)
+  const [draftFilters, setDraftFilters] = useState({ userId: '', action: '', caseId: '', from: '', to: '' })
   const [filters, setFilters] = useState({ userId: '', action: '', caseId: '', from: '', to: '' })
 
   const { data: audit, isLoading, refetch } = useQuery({
@@ -43,13 +45,13 @@ export default function AuditLogPage() {
   const verifyMutation = useMutation({
     mutationFn: () => verifyAudit(),
     onSuccess: (result) => {
-      setVerified(result.isValid)
+      setVerifyResult(result)
       refetch()
     },
   })
 
   const handleVerify = () => {
-    setVerified(null)
+    setVerifyResult(null)
     verifyMutation.mutate()
   }
 
@@ -69,17 +71,19 @@ export default function AuditLogPage() {
       <PageHeader title="Audit log" subtitle="Append-only log. Each entry stores the hash of the one before it." />
 
       <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-10 md:py-8">
-        {verified === false ? (
+        {verifyResult?.isValid === false ? (
           <Card title="Audit chain broken" className="border border-danger">
             <div className="flex items-start gap-3">
               <AlertTriangle className="size-5 text-danger shrink-0" aria-hidden="true" />
               <div>
-                <p className="text-body text-text font-medium">Tampering detected at entry {verified?.firstBrokenId ?? 'unknown'}.</p>
+                <p className="text-body text-text font-medium">
+                  Tampering detected at entry {verifyResult?.firstBrokenId ?? 'unknown'}.
+                </p>
                 <p className="text-small text-text-muted">The audit chain is no longer valid.</p>
               </div>
             </div>
           </Card>
-        ) : verified === true ? (
+        ) : verifyResult?.isValid === true ? (
           <Card title="Audit chain verified" className="border border-ok-bg">
             <div className="flex items-start gap-3">
               <ShieldCheck className="size-5 text-ok-fg shrink-0" aria-hidden="true" />
@@ -110,14 +114,14 @@ export default function AuditLogPage() {
           <div className="grid gap-3 md:grid-cols-4">
             <Input
               label="User"
-              value={filters.userId}
-              onChange={(e) => setFilters((p) => ({ ...p, userId: e.target.value }))}
-              placeholder="User name"
+              value={draftFilters.userId}
+              onChange={(e) => setDraftFilters((p) => ({ ...p, userId: e.target.value }))}
+              placeholder="User ID (UUID)"
             />
             <Select
               label="Action"
-              value={filters.action}
-              onChange={(e) => setFilters((p) => ({ ...p, action: e.target.value }))}
+              value={draftFilters.action}
+              onChange={(e) => setDraftFilters((p) => ({ ...p, action: e.target.value }))}
             >
               <option value="">Any action</option>
               {ACTIONS.map((a) => (
@@ -128,12 +132,12 @@ export default function AuditLogPage() {
             </Select>
             <Input
               label="Case"
-              value={filters.caseId}
-              onChange={(e) => setFilters((p) => ({ ...p, caseId: e.target.value }))}
-              placeholder="Case number"
+              value={draftFilters.caseId}
+              onChange={(e) => setDraftFilters((p) => ({ ...p, caseId: e.target.value }))}
+              placeholder="Case ID (UUID)"
             />
             <div className="flex items-end">
-              <Button variant="secondary" onClick={() => {}} className="w-full">
+              <Button variant="secondary" onClick={() => setFilters(draftFilters)} className="w-full">
                 Apply filters
               </Button>
             </div>
@@ -159,13 +163,13 @@ export default function AuditLogPage() {
                   {audit.map((entry) => (
                     <tr key={entry.id} className="hover:bg-surface-hover transition-colors">
                       <td className="px-3 py-3 text-body text-text-muted">
-                        {new Date(entry.timestamp).toLocaleString()}
+                        {formatDateTime(entry.occurredAt)}
                       </td>
-                      <td className="px-3 py-3 text-body text-text">{entry.userName}</td>
-                      <td className="px-3 py-3 text-body text-text-muted">{entry.action}</td>
+                      <td className="px-3 py-3 text-body text-text">{entry.userEmail ?? entry.userId ?? '—'}</td>
+                      <td className="px-3 py-3 text-body text-text-muted">{entry.action ?? '—'}</td>
                       <td className="px-3 py-3 text-body text-text-muted">{entry.documentTitle ?? '—'}</td>
                       <td className="px-3 py-3">
-                        <HashText hash={entry.entryHash ?? ''} />
+                        <HashText hash={entry.rowHash ?? ''} />
                       </td>
                     </tr>
                   ))}

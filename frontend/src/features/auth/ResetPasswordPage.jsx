@@ -22,6 +22,7 @@ export default function ResetPasswordPage() {
     register,
     handleSubmit,
     control,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(resetPasswordSchema),
@@ -35,7 +36,17 @@ export default function ResetPasswordPage() {
       await resetPassword({ token, newPassword: values.newPassword })
       setDone(true)
     } catch (error) {
-      setFormError(error?.message || 'Unable to set your password. Try again.')
+      const fieldErrors = Array.isArray(error?.fieldErrors) ? error.fieldErrors : []
+      if (fieldErrors.length > 0) {
+        for (const fe of fieldErrors) {
+          if (fe.field === 'newPassword') {
+            setError('newPassword', { message: fe.message })
+          }
+        }
+        setFormError(fieldErrors.map((fe) => fe.message).join(' '))
+      } else {
+        setFormError(error?.message || 'Unable to set your password. Try again.')
+      }
     }
   }
 

@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useToast } from '../../hooks/useToast.js'
 import { listCases } from '../../api/cases.js'
 import { uploadDocument } from '../../api/documents.js'
+import { DOCUMENT_TYPES } from '../../lib/constants.js'
 import { PageHeader } from '../../components/PageHeader.jsx'
 import { Card } from '../../components/Card.jsx'
 import { Button } from '../../components/Button.jsx'
@@ -13,12 +14,13 @@ import { FileDropzone } from '../../components/FileDropzone.jsx'
 
 export default function UploadDocumentPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { toast } = useToast()
   const [selectedFile, setSelectedFile] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [formData, setFormData] = useState({
-    caseId: '',
+    caseId: searchParams.get('caseId') ?? '',
     docType: '',
     title: '',
     classification: 'PUBLIC',
@@ -125,10 +127,11 @@ export default function UploadDocumentPage() {
               disabled={uploading}
             >
               <option value="">Select a type</option>
-              <option value="PDF">PDF</option>
-              <option value="IMAGE">Image (JPEG/PNG)</option>
-              <option value="TEXT">Text (TXT)</option>
-              <option value="WORD">Word (DOC/DOCX)</option>
+              {DOCUMENT_TYPES.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.label}
+                </option>
+              ))}
             </Select>
             <Select
               label="Case"
@@ -192,7 +195,14 @@ export default function UploadDocumentPage() {
             <div className="mt-6 flex flex-col sm:flex-row gap-3">
               <Button
                 onClick={uploadMutation.mutate}
-                disabled={uploading || !selectedFile || !formData.caseId || !formData.title || uploadMutation.isPending}
+                disabled={
+                  uploading ||
+                  !selectedFile ||
+                  !formData.caseId ||
+                  !formData.docType ||
+                  !formData.title ||
+                  uploadMutation.isPending
+                }
                 className="flex-1"
               >
                 {uploading ? 'Uploading…' : 'Upload'}
