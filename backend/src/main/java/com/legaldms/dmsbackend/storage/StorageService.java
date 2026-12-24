@@ -20,8 +20,22 @@ public interface StorageService {
 
     void delete(String objectName);
 
+    default StorageHealth checkHealth() {
+        return StorageHealth.up("unknown");
+    }
+
     @FunctionalInterface
     interface StreamReader<T> {
         T read(InputStream input) throws IOException;
+    }
+
+    record StorageHealth(boolean reachable, String bucket, String reason) {
+        public static StorageHealth up(String bucket) {
+            return new StorageHealth(true, bucket, null);
+        }
+
+        public static StorageHealth down(String bucket, String reason) {
+            return new StorageHealth(false, bucket, reason);
+        }
     }
 }

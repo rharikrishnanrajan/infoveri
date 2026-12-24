@@ -201,8 +201,35 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(StorageException.class)
     public ResponseEntity<ErrorResponse> handleStorageFailure(StorageException ex,
                                                               HttpServletRequest request) {
-        log.error("Storage operation failed on {}", request.getRequestURI(), ex);
-        return error(500, "Internal Server Error", "Storage service unavailable", request, null, null);
+        String requestId = CorrelationIdFilter.currentRequestId();
+        String ref = requestId != null ? " Reference: " + requestId : "";
+        log.error("Storage operation failed [requestId={}] on {}: upstreamStatus={}, upstreamMessage={}",
+                requestId, request.getRequestURI(), ex.getUpstreamStatus(), ex.getUpstreamMessage(), ex);
+
+        int status = ex.getClientStatus();
+        String errorPhrase;
+        String message;
+        String code = ex.getErrorCode() != null ? ex.getErrorCode() : "STORAGE_ERROR";
+        switch (status) {
+            case 413 -> {
+                errorPhrase = "Payload Too Large";
+                message = "The file exceeds the maximum allowed size." + ref;
+            }
+            case 415 -> {
+                errorPhrase = "Unsupported Media Type";
+                message = "The file type is not allowed by storage." + ref;
+            }
+            case 503 -> {
+                errorPhrase = "Service Unavailable";
+                message = "Storage service is temporarily unavailable. Please try again." + ref;
+            }
+            default -> {
+                status = 502;
+                errorPhrase = "Bad Gateway";
+                message = "The file could not be stored. Please try again or contact support." + ref;
+            }
+        }
+        return error(status, errorPhrase, message, request, null, code);
     }
 
     @ExceptionHandler(Exception.class)

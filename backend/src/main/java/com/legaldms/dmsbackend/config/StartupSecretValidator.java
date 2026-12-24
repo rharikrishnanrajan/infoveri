@@ -39,7 +39,11 @@ public class StartupSecretValidator implements InitializingBean {
         requireNonBlank("spring.datasource.username", "DB_USERNAME");
         requireNonBlank("spring.datasource.password", "DB_PASSWORD");
         requireNonBlank("supabase.url", "SUPABASE_URL");
-        requireNonBlank("supabase.secret-key", "SUPABASE_SECRET_KEY");
+        String supabaseKey = requireNonBlank("supabase.secret-key", "SUPABASE_SECRET_KEY");
+        if (supabaseKey.trim().startsWith("sb_publishable_")) {
+            throw new IllegalStateException(
+                    "SUPABASE_SECRET_KEY must be a Supabase secret key (sb_secret_...), not a publishable key");
+        }
         requireNonBlank("supabase.bucket", "SUPABASE_BUCKET");
         requireNonBlank("app.cors.allowed-origins", "APP_CORS_ALLOWED_ORIGINS");
         requireNonBlank("app.frontend-url", "APP_FRONTEND_URL");

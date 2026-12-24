@@ -70,6 +70,18 @@ class StartupSecretValidatorTest {
                 .hasMessageContaining("Missing encryption key");
     }
 
+    @Test
+    void rejectsPublishableSupabaseKey() {
+        MockEnvironment environment = validEnvironment();
+        environment.setProperty("supabase.secret-key", "sb_publishable_not_a_secret_key");
+
+        StartupSecretValidator validator = new StartupSecretValidator(environment);
+
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("secret key");
+    }
+
     private MockEnvironment validEnvironment() {
         return new MockEnvironment()
                 .withProperty("spring.datasource.url", "jdbc:postgresql://localhost/test")
