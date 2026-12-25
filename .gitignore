@@ -109,10 +109,28 @@ kubeconfig.*
 /changed-files.txt
 
 # --- AI Agents / Skills / Graphify ---
+.adal/
 .agents/
+.aider-desk/
+.bob/
 .claude/
 .claude.json
+.codeartsdoer/
+.codebuddy/
+.codemaker/
+.continue/
+.forge/
+.inferencesh/
+.jazz/
 .kiro/
+.kode/
+.lingma/
+.moxby/
+.neovate/
+.terramind/
+.tinycloud/
+.trae/
+data/skills/
 skills-lock.json
 AGENTS.md
 CLAUDE.md
