@@ -1,6 +1,8 @@
 package com.legaldms.dmsbackend.web;
 
 import com.legaldms.dmsbackend.crypto.FileEncryptionException;
+import com.legaldms.dmsbackend.crypto.LegacyUnencryptedFileException;
+import com.legaldms.dmsbackend.crypto.UnknownEncryptionKeyException;
 import com.legaldms.dmsbackend.security.CorrelationIdFilter;
 import com.legaldms.dmsbackend.service.ConflictException;
 import com.legaldms.dmsbackend.service.FileTooLargeException;
@@ -190,12 +192,38 @@ public class GlobalExceptionHandler {
         return error(400, "Bad Request", "Invalid multipart request", request, null, null);
     }
 
+    @ExceptionHandler(LegacyUnencryptedFileException.class)
+    public ResponseEntity<ErrorResponse> handleLegacyUnencryptedFile(LegacyUnencryptedFileException ex,
+                                                                     HttpServletRequest request) {
+        String requestId = CorrelationIdFilter.currentRequestId();
+        String ref = requestId != null ? " Reference: " + requestId : "";
+        log.warn("Legacy unencrypted file encountered [requestId={}] on {}",
+                requestId, request.getRequestURI());
+        return error(422, "Unprocessable Entity",
+                "Legacy unencrypted file cannot be decrypted or verified." + ref,
+                request, null, "LEGACY_UNENCRYPTED_FILE");
+    }
+
+    @ExceptionHandler(UnknownEncryptionKeyException.class)
+    public ResponseEntity<ErrorResponse> handleUnknownEncryptionKey(UnknownEncryptionKeyException ex,
+                                                                    HttpServletRequest request) {
+        String requestId = CorrelationIdFilter.currentRequestId();
+        String ref = requestId != null ? " Reference: " + requestId : "";
+        log.error("Missing encryption key [requestId={}] on {}: {}",
+                requestId, request.getRequestURI(), ex.getMessage());
+        return error(500, "Internal Server Error",
+                "Required encryption key is not configured for this file." + ref,
+                request, null, "ENCRYPTION_KEY_NOT_CONFIGURED");
+    }
+
     @ExceptionHandler(FileEncryptionException.class)
     public ResponseEntity<ErrorResponse> handleEncryptionFailure(FileEncryptionException ex,
                                                                  HttpServletRequest request) {
-        log.warn("File encryption/decryption failure on {}: {}", request.getRequestURI(),
-                ex.getClass().getSimpleName());
-        return error(500, "Internal Server Error", "File processing failed", request, null, null);
+        String requestId = CorrelationIdFilter.currentRequestId();
+        String ref = requestId != null ? " Reference: " + requestId : "";
+        log.warn("File encryption/decryption failure [requestId={}] on {}: {}",
+                requestId, request.getRequestURI(), ex.getClass().getSimpleName(), ex);
+        return error(500, "Internal Server Error", "File processing failed." + ref, request, null, "FILE_ENCRYPTION_ERROR");
     }
 
     @ExceptionHandler(StorageException.class)
@@ -211,6 +239,10 @@ public class GlobalExceptionHandler {
         String message;
         String code = ex.getErrorCode() != null ? ex.getErrorCode() : "STORAGE_ERROR";
         switch (status) {
+            case 404 -> {
+                errorPhrase = "Not Found";
+                message = "The requested file was not found in storage." + ref;
+            }
             case 413 -> {
                 errorPhrase = "Payload Too Large";
                 message = "The file exceeds the maximum allowed size." + ref;

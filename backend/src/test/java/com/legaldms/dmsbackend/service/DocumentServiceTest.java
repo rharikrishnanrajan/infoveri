@@ -3,6 +3,7 @@ package com.legaldms.dmsbackend.service;
 import com.legaldms.dmsbackend.crypto.FileEncryptionException;
 import com.legaldms.dmsbackend.crypto.FileEncryptionService;
 import com.legaldms.dmsbackend.crypto.KeyProvider;
+import com.legaldms.dmsbackend.crypto.LegacyUnencryptedFileException;
 import com.legaldms.dmsbackend.crypto.UnknownEncryptionKeyException;
 import com.legaldms.dmsbackend.domain.enums.ApprovalStatus;
 import com.legaldms.dmsbackend.domain.enums.ClassificationLevel;
@@ -269,6 +270,114 @@ class DocumentServiceTest {
     }
 
     @Test
+    void roundTripUploadThenVerifyReturnsValidTrue() throws Exception {
+        byte[] pdfBytes = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+                .getBytes(StandardCharsets.US_ASCII);
+        when(persistenceService.prepareNewUpload(eq(caseId), eq(null), eq(ClassificationLevel.CONFIDENTIAL),
+                eq(userId), eq("127.0.0.1")))
+                .thenReturn(new DocumentPersistenceService.NewUploadContext(caseId, userId, "user@example.test"));
+        ArgumentCaptor<DocumentPersistenceService.NewDocumentCommand> commandCaptor =
+                ArgumentCaptor.forClass(DocumentPersistenceService.NewDocumentCommand.class);
+        when(persistenceService.commitNewDocument(commandCaptor.capture()))
+                .thenAnswer(invocation -> {
+                    var cmd = invocation.getArgument(0, DocumentPersistenceService.NewDocumentCommand.class);
+                    return dummyDetail(cmd.documentId());
+                });
+
+        CreateDocumentRequest metadata = new CreateDocumentRequest(caseId, DocumentType.FIR,
+                "Round Trip PDF", ClassificationLevel.CONFIDENTIAL, List.of(), null);
+        documentService.createDocument(metadata,
+                new MockMultipartFile("file", "sample.pdf", "application/pdf", pdfBytes),
+                userId, "127.0.0.1");
+
+        var cmd = commandCaptor.getValue();
+        var snapshot = new DocumentPersistenceService.VersionSnapshot(
+                cmd.documentId(), cmd.versionId(), 1, caseId,
+                cmd.storagePath(), cmd.fileName(), cmd.mimeType(), cmd.sizeBytes(), cmd.sha256(),
+                userId, "user@example.test");
+        when(persistenceService.getVersionSnapshot(cmd.documentId(), cmd.versionId(), userId, "127.0.0.1"))
+                .thenReturn(snapshot);
+
+        VerifyIntegrityResponse result = documentService.verify(
+                cmd.documentId(), cmd.versionId(), userId, "127.0.0.1");
+
+        assertThat(result.valid()).isTrue();
+        assertThat(result.encryptionValid()).isTrue();
+        assertThat(result.expectedSha256()).isEqualTo(cmd.sha256());
+        assertThat(result.actualSha256()).isEqualTo(cmd.sha256());
+        verify(auditService).log(eq(AuditService.Action.INTEGRITY_CHECK_PASSED),
+                eq(userId), eq("user@example.test"), eq("DOCUMENT"),
+                eq(cmd.documentId()), eq(caseId), anyMap(), eq("127.0.0.1"));
+    }
+
+    @Test
+    void verifyThrowsClearErrorWhenObjectMissingInStorage() throws Exception {
+        byte[] plaintext = "missing object".getBytes(StandardCharsets.UTF_8);
+        StorageFixture fixture = encryptFixture(plaintext);
+        storageService.objects.remove(fixture.snapshot.storagePath());
+        when(persistenceService.getVersionSnapshot(fixture.snapshot.documentId(), fixture.snapshot.versionId(),
+                userId, "127.0.0.1")).thenReturn(fixture.snapshot);
+
+        assertThatThrownBy(() -> documentService.verify(
+                fixture.snapshot.documentId(), fixture.snapshot.versionId(), userId, "127.0.0.1"))
+                .isInstanceOf(StorageException.class)
+                .satisfies(ex -> assertThat(((StorageException) ex).getClientStatus()).isEqualTo(404));
+
+        verify(auditService).log(eq(AuditService.Action.INTEGRITY_CHECK_FAILED),
+                eq(userId), eq("user@example.test"), eq("DOCUMENT"),
+                eq(fixture.snapshot.documentId()), eq(caseId), anyMap(), eq("127.0.0.1"));
+    }
+
+    @Test
+    void verifyThrowsClearErrorForWrongKeyId() throws Exception {
+        byte[] plaintext = "wrong key id".getBytes(StandardCharsets.UTF_8);
+        FileEncryptionService otherKeyService = new FileEncryptionService(
+                new FixedKeyProvider("k99", KEY_BYTES));
+        UUID documentId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        String storagePath = StoragePaths.objectName(caseId, documentId, 1);
+        ByteArrayOutputStream encrypted = new ByteArrayOutputStream();
+        var encResult = otherKeyService.encrypt(
+                new ByteArrayInputStream(plaintext), storagePath, encrypted);
+        storageService.objects.put(storagePath, encrypted.toByteArray());
+        var snapshot = new DocumentPersistenceService.VersionSnapshot(
+                documentId, versionId, 1, caseId, storagePath, "sample.txt", "text/plain",
+                (long) plaintext.length, encResult.sha256(), userId, "user@example.test");
+        when(persistenceService.getVersionSnapshot(documentId, versionId, userId, "127.0.0.1"))
+                .thenReturn(snapshot);
+
+        assertThatThrownBy(() -> documentService.verify(documentId, versionId, userId, "127.0.0.1"))
+                .isInstanceOf(UnknownEncryptionKeyException.class)
+                .hasMessageContaining("Unknown key");
+
+        verify(auditService).log(eq(AuditService.Action.INTEGRITY_CHECK_FAILED),
+                eq(userId), eq("user@example.test"), eq("DOCUMENT"),
+                eq(documentId), eq(caseId), anyMap(), eq("127.0.0.1"));
+    }
+
+    @Test
+    void verifyThrowsClearErrorForLegacyUnencryptedFile() throws Exception {
+        byte[] legacyPdf = "%PDF-1.4\nlegacy unencrypted".getBytes(StandardCharsets.US_ASCII);
+        UUID documentId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        String storagePath = StoragePaths.objectName(caseId, documentId, 1);
+        storageService.objects.put(storagePath, legacyPdf);
+        var snapshot = new DocumentPersistenceService.VersionSnapshot(
+                documentId, versionId, 1, caseId, storagePath, "legacy.pdf", "application/pdf",
+                (long) legacyPdf.length, sha256Hex(legacyPdf), userId, "user@example.test");
+        when(persistenceService.getVersionSnapshot(documentId, versionId, userId, "127.0.0.1"))
+                .thenReturn(snapshot);
+
+        assertThatThrownBy(() -> documentService.verify(documentId, versionId, userId, "127.0.0.1"))
+                .isInstanceOf(LegacyUnencryptedFileException.class)
+                .hasMessage("Legacy unencrypted file");
+
+        verify(auditService).log(eq(AuditService.Action.INTEGRITY_CHECK_FAILED),
+                eq(userId), eq("user@example.test"), eq("DOCUMENT"),
+                eq(documentId), eq(caseId), anyMap(), eq("127.0.0.1"));
+    }
+
+    @Test
     void clientWriteFailureDoesNotMasqueradeAsDecryptionFailure() throws Exception {
         byte[] plaintext = "client disconnected".getBytes(StandardCharsets.UTF_8);
         StorageFixture fixture = encryptFixture(plaintext);
@@ -392,7 +501,8 @@ class DocumentServiceTest {
         public <T> T download(String objectName, StreamReader<T> reader) throws IOException {
             byte[] data = objects.get(objectName);
             if (data == null) {
-                throw new StorageException("Object not found");
+                throw new StorageException("Storage object not found during download", null,
+                        404, "STORAGE_OBJECT_NOT_FOUND", 404, "Object not found", false);
             }
             return reader.read(new ByteArrayInputStream(data));
         }

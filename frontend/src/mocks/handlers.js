@@ -170,6 +170,55 @@ function toCaseDetail(caseItem, user) {
   }
 }
 
+function toDocumentVersion(document, uploadedById) {
+  if (!document.currentVersionId) return null
+  return {
+    id: document.currentVersionId,
+    versionNo: document.currentVersionNo ?? 1,
+    fileName: `${document.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`,
+    mimeType: 'application/pdf',
+    sizeBytes: 24576,
+    sha256: document.sha256 ?? null,
+    signed: false,
+    signature: null,
+    signedBy: null,
+    signedAt: null,
+    uploadedBy: toUserRef(findUser(uploadedById) ?? store.users[0]),
+    uploadedAt: document.updatedAt ?? document.createdAt,
+  }
+}
+
+function toDocumentDetail(document) {
+  const caseItem = findCase(document.caseId)
+  const ownerId = caseItem?.createdById ?? store.users[0]?.id
+  return {
+    id: document.id,
+    caseId: document.caseId,
+    caseNumber: caseItem?.caseNumber ?? null,
+    docType: document.docType,
+    title: document.title,
+    classification: document.classification,
+    tags: [...(document.tags ?? [])],
+    approvalStatus: document.approvalStatus,
+    currentVersion: toDocumentVersion(document, ownerId),
+    retentionPolicy: null,
+    activeLegalHold: null,
+    createdBy: toUserRef(findUser(ownerId) ?? store.users[0]),
+    createdAt: document.createdAt,
+    updatedAt: document.updatedAt,
+    permissions: {
+      canView: true,
+      canDownload: true,
+      canComment: true,
+      canUploadVersion: true,
+      canEditMetadata: true,
+      canSign: true,
+      canManageShares: true,
+      canRequestApproval: true,
+    },
+  }
+}
+
 function toDocumentSummary(document) {
   return {
     id: document.id,
@@ -675,6 +724,85 @@ export const handlers = [
     return HttpResponse.json({
       ...paged,
       content: paged.content.map(toDocumentSummary),
+    })
+  }),
+
+  http.get(`${API}/documents/:id`, ({ request, params }) => {
+    const user = authUser(request)
+    if (!user) return unauthenticated(request)
+    const document = store.documents.find((item) => item.id === params.id)
+    if (!document || !canAccessDocument(user, document)) {
+      return notFound(request, 'Document not found')
+    }
+    return HttpResponse.json(toDocumentDetail(document))
+  }),
+
+  http.get(`${API}/documents/:id/versions`, ({ request, params }) => {
+    const user = authUser(request)
+    if (!user) return unauthenticated(request)
+    const document = store.documents.find((item) => item.id === params.id)
+    if (!document || !canAccessDocument(user, document)) {
+      return notFound(request, 'Document not found')
+    }
+    const version = toDocumentVersion(document)
+    return HttpResponse.json(version ? [version] : [])
+  }),
+
+  http.get(`${API}/documents/:id/comments`, ({ request, params }) => {
+    const user = authUser(request)
+    if (!user) return unauthenticated(request)
+    const document = store.documents.find((item) => item.id === params.id)
+    if (!document || !canAccessDocument(user, document)) {
+      return notFound(request, 'Document not found')
+    }
+    return HttpResponse.json([])
+  }),
+
+  http.get(`${API}/documents/:id/shares`, ({ request, params }) => {
+    const user = authUser(request)
+    if (!user) return unauthenticated(request)
+    const document = store.documents.find((item) => item.id === params.id)
+    if (!document || !canAccessDocument(user, document)) {
+      return notFound(request, 'Document not found')
+    }
+    return HttpResponse.json([])
+  }),
+
+  http.post(`${API}/documents/:id/versions/:versionId/verify`, ({ request, params }) => {
+    const user = authUser(request)
+    if (!user) return unauthenticated(request)
+    const document = store.documents.find((item) => item.id === params.id)
+    if (!document || !canAccessDocument(user, document)) {
+      return notFound(request, 'Document not found')
+    }
+    if (document.currentVersionId !== params.versionId) {
+      return notFound(request, 'Version not found')
+    }
+    return HttpResponse.json({
+      valid: true,
+      encryptionValid: true,
+      expectedSha256: document.sha256,
+      actualSha256: document.sha256,
+      checkedAt: new Date().toISOString(),
+    })
+  }),
+
+  http.get(`${API}/documents/:id/versions/:versionId/download`, ({ request, params }) => {
+    const user = authUser(request)
+    if (!user) return unauthenticated(request)
+    const document = store.documents.find((item) => item.id === params.id)
+    if (!document || !canAccessDocument(user, document)) {
+      return notFound(request, 'Document not found')
+    }
+    if (document.currentVersionId !== params.versionId) {
+      return notFound(request, 'Version not found')
+    }
+    return new HttpResponse('mock-pdf-content', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="${document.title}.pdf"`,
+      },
     })
   }),
 

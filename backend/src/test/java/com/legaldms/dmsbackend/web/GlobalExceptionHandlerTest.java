@@ -1,5 +1,7 @@
 package com.legaldms.dmsbackend.web;
 
+import com.legaldms.dmsbackend.crypto.LegacyUnencryptedFileException;
+import com.legaldms.dmsbackend.crypto.UnknownEncryptionKeyException;
 import com.legaldms.dmsbackend.security.CorrelationIdFilter;
 import com.legaldms.dmsbackend.service.RateLimitExceededException;
 import com.legaldms.dmsbackend.storage.StorageException;
@@ -86,9 +88,36 @@ class GlobalExceptionHandlerTest {
         assertThat(badType.getStatusCode().value()).isEqualTo(415);
         assertThat(badType.getBody().code()).isEqualTo("FILE_TYPE_NOT_ALLOWED");
 
+        ResponseEntity<ErrorResponse> notFound = handler.handleStorageFailure(
+                new StorageException("missing", null, 404, "STORAGE_OBJECT_NOT_FOUND", 404, "not found", false), request);
+        assertThat(notFound.getStatusCode().value()).isEqualTo(404);
+        assertThat(notFound.getBody().code()).isEqualTo("STORAGE_OBJECT_NOT_FOUND");
+        assertThat(notFound.getBody().message()).contains("not found in storage");
+
         ResponseEntity<ErrorResponse> outage = handler.handleStorageFailure(
                 new StorageException("timeout", null, 503, "STORAGE_UNAVAILABLE", null, "timed out", true), request);
         assertThat(outage.getStatusCode().value()).isEqualTo(503);
         assertThat(outage.getBody().code()).isEqualTo("STORAGE_UNAVAILABLE");
+    }
+
+    @Test
+    void legacyUnencryptedAndUnknownKeyReturnDistinctSafeErrors() {
+        MDC.put(CorrelationIdFilter.MDC_KEY, "req-crypto");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/documents/1/versions/2/verify");
+
+        ResponseEntity<ErrorResponse> legacy = handler.handleLegacyUnencryptedFile(
+                new LegacyUnencryptedFileException("Legacy unencrypted file"), request);
+        assertThat(legacy.getStatusCode().value()).isEqualTo(422);
+        assertThat(legacy.getBody().code()).isEqualTo("LEGACY_UNENCRYPTED_FILE");
+        assertThat(legacy.getBody().message()).contains("Legacy unencrypted file");
+        assertThat(legacy.getBody().message()).contains("Reference: req-crypto");
+
+        ResponseEntity<ErrorResponse> unknownKey = handler.handleUnknownEncryptionKey(
+                new UnknownEncryptionKeyException("No encryption key configured for key id 'k9'"), request);
+        assertThat(unknownKey.getStatusCode().value()).isEqualTo(500);
+        assertThat(unknownKey.getBody().code()).isEqualTo("ENCRYPTION_KEY_NOT_CONFIGURED");
+        assertThat(unknownKey.getBody().message()).contains("Required encryption key is not configured");
+        assertThat(unknownKey.getBody().message()).doesNotContain("k9");
+        assertThat(unknownKey.getBody().message()).contains("Reference: req-crypto");
     }
 }

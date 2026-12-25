@@ -2,7 +2,14 @@ import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { FileText, Download, ShieldCheck, Image, FileText as FileIcon } from 'lucide-react'
-import { getDocument, downloadDocumentVersion, verifyDocumentVersion } from '../../api/documents.js'
+import {
+  getDocument,
+  listDocumentVersions,
+  listDocumentComments,
+  listDocumentShares,
+  downloadDocumentVersion,
+  verifyDocumentVersion,
+} from '../../api/documents.js'
 import { revokeDocumentShare } from '../../api/shares.js'
 import { PageHeader } from '../../components/PageHeader.jsx'
 import { Card } from '../../components/Card.jsx'
@@ -21,6 +28,25 @@ const TYPE_ICONS = {
   WORD: <FileText className="size-5" aria-hidden="true" />,
 }
 
+const ERROR_CODE_MESSAGES = {
+  STORAGE_OBJECT_NOT_FOUND: 'The stored file could not be found in storage.',
+  STORAGE_UNAVAILABLE: 'The storage service is temporarily unavailable. Please try again.',
+  LEGACY_UNENCRYPTED_FILE: 'This legacy unencrypted file cannot be decrypted or verified.',
+  FILE_ENCRYPTION_ERROR: 'The encrypted file failed its authentication check or could not be decrypted.',
+  ENCRYPTION_KEY_NOT_CONFIGURED: 'The required encryption key is not configured for this file.',
+  STORAGE_ERROR: 'A storage error occurred while accessing the file.',
+}
+
+function formatSafeError(error, fallback) {
+  let baseMessage = fallback
+  if (error?.code && ERROR_CODE_MESSAGES[error.code]) {
+    baseMessage = ERROR_CODE_MESSAGES[error.code]
+  } else if (error?.network) {
+    baseMessage = 'Unable to reach the server. Check your connection and try again.'
+  }
+  return error?.requestId ? `${baseMessage} Support reference: ${error.requestId}` : baseMessage
+}
+
 export default function DocumentDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -33,35 +59,79 @@ export default function DocumentDetailPage() {
     enabled: !!id,
   })
 
+  const { data: versions = [] } = useQuery({
+    queryKey: ['document-versions', id],
+    queryFn: () => listDocumentVersions(id),
+    enabled: Boolean(id && document),
+  })
+
+  const { data: comments = [] } = useQuery({
+    queryKey: ['document-comments', id],
+    queryFn: () => listDocumentComments(id),
+    enabled: Boolean(id && document),
+  })
+
+  const { data: shares = [] } = useQuery({
+    queryKey: ['document-shares', id],
+    queryFn: () => listDocumentShares(id),
+    enabled: Boolean(id && document?.permissions?.canManageShares),
+  })
+
+  const version = document?.currentVersion ?? null
+  const versionId = version?.id ?? null
+  const hasVersionId = Boolean(versionId)
+
   const verifyMutation = useMutation({
-    mutationFn: () => verifyDocumentVersion(id, document?.currentVersionId),
+    mutationFn: () => verifyDocumentVersion(id, versionId),
     onSuccess: (result) => {
-      toast({
-        tone: result.valid ? 'success' : 'error',
-        title: result.valid ? 'Integrity verified' : 'Integrity check failed',
-        description: result.valid ? 'SHA-256 matches the stored hash.' : 'The file hash does not match.',
-      })
+      if (result.valid) {
+        toast({
+          tone: 'success',
+          title: 'Integrity verified',
+          description: 'SHA-256 matches the stored hash.',
+        })
+      } else if (result.encryptionValid === false) {
+        toast({
+          tone: 'error',
+          title: 'Integrity check failed',
+          description: 'The encrypted file failed its authentication check.',
+        })
+      } else {
+        toast({
+          tone: 'error',
+          title: 'Integrity check failed',
+          description: 'Hash mismatch: the file does not match the stored SHA-256.',
+        })
+      }
       refetch()
     },
-    onError: () => {
-      toast({ tone: 'error', title: 'Verification failed', description: 'Unable to verify document integrity.' })
+    onError: (error) => {
+      toast({
+        tone: 'error',
+        title: 'Verification failed',
+        description: formatSafeError(error, 'Unable to verify document integrity.'),
+      })
     },
   })
 
   const downloadMutation = useMutation({
-    mutationFn: () => downloadDocumentVersion(id, document?.currentVersionId),
+    mutationFn: () => downloadDocumentVersion(id, versionId),
     onSuccess: (blob) => {
       const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
+      const link = window.document.createElement('a')
       link.href = url
-      link.download = document?.currentVersionFileName || 'document'
-      document.body.appendChild(link)
+      link.download = version?.fileName || document?.title || 'document'
+      window.document.body.appendChild(link)
       link.click()
-      document.body.removeChild(link)
+      window.document.body.removeChild(link)
       URL.revokeObjectURL(url)
     },
-    onError: () => {
-      toast({ tone: 'error', title: 'Download failed', description: 'Unable to download the document.' })
+    onError: (error) => {
+      toast({
+        tone: 'error',
+        title: 'Download failed',
+        description: formatSafeError(error, 'Unable to download the document.'),
+      })
     },
   })
 
@@ -87,7 +157,6 @@ export default function DocumentDetailPage() {
     )
   }
 
-  const version = document.currentVersion
   const typeIcon = TYPE_ICONS[document.docType] || <FileIcon className="size-5" aria-hidden="true" />
 
   return (
@@ -97,11 +166,21 @@ export default function DocumentDetailPage() {
         subtitle={`Case ${document.caseNumber} · ${document.classification}`}
         actions={
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => downloadMutation.mutate()}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => downloadMutation.mutate()}
+              disabled={!hasVersionId || downloadMutation.isPending || document.permissions?.canDownload === false}
+            >
               <Download className="size-4 mr-2" aria-hidden="true" />
               Download
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => verifyMutation.mutate()}
+              disabled={!hasVersionId || verifyMutation.isPending}
+            >
               {verifyMutation.isPending ? 'Verifying…' : 'Verify again'}
             </Button>
           </div>
@@ -137,10 +216,10 @@ export default function DocumentDetailPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-divider">
-                    {(document.versions ?? []).map((v) => (
+                    {versions.map((v) => (
                       <tr key={v.id} className="hover:bg-surface-hover transition-colors">
-                        <td className="px-3 py-2 text-body text-text font-medium">v{v.versionNumber}</td>
-                        <td className="px-3 py-2 text-body text-text-muted">{v.uploaderName}</td>
+                        <td className="px-3 py-2 text-body text-text font-medium">v{v.versionNo}</td>
+                        <td className="px-3 py-2 text-body text-text-muted">{v.uploadedBy?.fullName ?? '—'}</td>
                         <td className="px-3 py-2 text-body text-text-muted">
                           {new Date(v.uploadedAt).toLocaleString()}
                         </td>
@@ -156,15 +235,15 @@ export default function DocumentDetailPage() {
 
             <Card title="Comments">
               <div className="flex flex-col gap-3">
-                {(document.comments ?? []).map((c) => (
+                {comments.map((c) => (
                   <div key={c.id} className="p-3 rounded-control border border-border-input bg-surface-nav">
                     <p className="text-body text-text">{c.body}</p>
                     <p className="mt-1 text-small text-text-muted">
-                      {c.authorName} · {new Date(c.createdAt).toLocaleString()}
+                      {c.author?.fullName ?? 'Unknown'} · {new Date(c.createdAt).toLocaleString()}
                     </p>
                   </div>
                 ))}
-                {document.comments?.length === 0 && (
+                {comments.length === 0 && (
                   <p className="text-small text-text-muted">No comments yet.</p>
                 )}
               </div>
@@ -188,7 +267,7 @@ export default function DocumentDetailPage() {
                 </div>
                 <div>
                   <p className="text-small text-text-muted">Current version</p>
-                  <p className="text-body text-text font-mono">{version?.versionNumber}</p>
+                  <p className="text-body text-text font-mono">{version?.versionNo ?? '—'}</p>
                 </div>
                 <div>
                   <p className="text-small text-text-muted">SHA-256</p>
@@ -216,12 +295,12 @@ export default function DocumentDetailPage() {
                 </div>
                 <div>
                   <p className="text-small text-text-muted">Signed by</p>
-                  <p className="text-body text-text-muted font-mono">{version?.signedBy ?? 'Not signed'}</p>
+                  <p className="text-body text-text-muted font-mono">{version?.signedBy?.fullName ?? 'Not signed'}</p>
                 </div>
               </div>
               <Button
                 onClick={() => verifyMutation.mutate()}
-                disabled={verifyMutation.isPending}
+                disabled={!hasVersionId || verifyMutation.isPending}
                 className="w-full"
               >
                 {verifyMutation.isPending ? 'Verifying…' : 'Verify again'}
@@ -242,25 +321,30 @@ export default function DocumentDetailPage() {
                     <option value="COMMENT">Comment</option>
                     <option value="EDIT">Edit</option>
                   </Select>
-                  <Button variant="secondary" size="sm" className="w-full">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
+                    disabled={!hasVersionId || document.permissions?.canManageShares === false}
+                  >
                     Share
                   </Button>
                 </div>
                 <div className="border-t border-divider pt-3">
                   <p className="text-small text-text-muted">Active shares</p>
-                  {(document.shares ?? []).map((s) => (
+                  {shares.map((s) => (
                     <div key={s.id} className="flex items-center justify-between gap-3 py-2">
                       <div>
-                        <p className="text-body text-text">{s.sharedWithName}</p>
+                        <p className="text-body text-text">{s.sharedWith?.fullName ?? '—'}</p>
                         <p className="text-small text-text-muted">{s.access}</p>
                       </div>
-                      <StatusPill status={s.expiresAt ? 'ACTIVE' : 'ACTIVE'} />
+                      <StatusPill status={s.revokedAt ? 'REVOKED' : 'ACTIVE'} />
                       <Button size="sm" variant="secondary" onClick={() => setShareToRevoke(s)}>
                         Revoke
                       </Button>
                     </div>
                   ))}
-                  {document.shares?.length === 0 && (
+                  {shares.length === 0 && (
                     <p className="text-small text-text-muted">No active shares.</p>
                   )}
                 </div>
@@ -286,7 +370,7 @@ export default function DocumentDetailPage() {
               </div>
             </Card>
 
-            {document.legalHold && (
+            {document.activeLegalHold && (
               <Card title="Legal hold" className="border border-warn">
                 <div className="flex items-start gap-3">
                   <div className="mt-0.5">
@@ -294,7 +378,7 @@ export default function DocumentDetailPage() {
                   </div>
                   <div>
                     <p className="text-body text-text font-medium">Document is on legal hold</p>
-                    <p className="text-small text-text-muted">{document.legalHoldReason}</p>
+                    <p className="text-small text-text-muted">{document.activeLegalHold.reason}</p>
                   </div>
                 </div>
               </Card>
@@ -311,7 +395,7 @@ export default function DocumentDetailPage() {
         title="Revoke share"
         description={
           shareToRevoke
-            ? `Revoke ${shareToRevoke.sharedWithName}'s access to this document? They will no longer be able to view or download it.`
+            ? `Revoke ${shareToRevoke.sharedWith?.fullName ?? 'this user'}'s access to this document? They will no longer be able to view or download it.`
             : ''
         }
         confirmLabel="Revoke"
@@ -324,7 +408,11 @@ export default function DocumentDetailPage() {
             toast({ tone: 'success', title: 'Share revoked' })
             refetch()
           } catch (error) {
-            toast({ tone: 'error', title: 'Unable to revoke share', description: error?.message })
+            toast({
+              tone: 'error',
+              title: 'Unable to revoke share',
+              description: formatSafeError(error, 'Unable to revoke share.'),
+            })
             throw error
           }
         }}

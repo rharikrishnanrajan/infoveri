@@ -112,7 +112,8 @@ class SupabaseStorageServiceTest {
             "400, 403, Unauthorized, new row violates row-level security policy, 502, STORAGE_ERROR, false",
             "401, 401, Invalid JWT, signature verification failed, 502, STORAGE_ERROR, false",
             "403, 403, Forbidden, Access denied, 502, STORAGE_ERROR, false",
-            "404, 404, Bucket not found, The specified bucket does not exist, 502, STORAGE_ERROR, false",
+            "404, 404, Bucket not found, The specified bucket does not exist, 404, STORAGE_OBJECT_NOT_FOUND, false",
+            "400, 404, not_found, Object not found, 404, STORAGE_OBJECT_NOT_FOUND, false",
             "409, 409, Duplicate, The resource already exists, 502, STORAGE_ERROR, false",
             "413, 413, Payload too large, The object exceeded the maximum allowed size, 413, FILE_TOO_LARGE, false",
             "400, 413, Payload too large, The object exceeded the maximum allowed size, 413, FILE_TOO_LARGE, false",
@@ -188,7 +189,12 @@ class SupabaseStorageServiceTest {
 
         assertThatThrownBy(() -> storageService.download("missing.ive", input -> input.readAllBytes()))
                 .isInstanceOf(StorageException.class)
-                .satisfies(t -> assertThat(((StorageException) t).getUpstreamStatus()).isEqualTo(404));
+                .satisfies(t -> {
+                    StorageException ex = (StorageException) t;
+                    assertThat(ex.getUpstreamStatus()).isEqualTo(404);
+                    assertThat(ex.getClientStatus()).isEqualTo(404);
+                    assertThat(ex.getErrorCode()).isEqualTo("STORAGE_OBJECT_NOT_FOUND");
+                });
     }
 
     @Test

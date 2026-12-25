@@ -2,7 +2,10 @@ package com.legaldms.dmsbackend.service;
 
 import com.legaldms.dmsbackend.crypto.FileEncryptionException;
 import com.legaldms.dmsbackend.crypto.FileEncryptionService;
+import com.legaldms.dmsbackend.crypto.LegacyUnencryptedFileException;
+import com.legaldms.dmsbackend.crypto.UnknownEncryptionKeyException;
 import com.legaldms.dmsbackend.domain.enums.ClassificationLevel;
+import com.legaldms.dmsbackend.security.CorrelationIdFilter;
 import com.legaldms.dmsbackend.storage.StorageException;
 import com.legaldms.dmsbackend.storage.StoragePaths;
 import com.legaldms.dmsbackend.storage.StorageService;
@@ -226,20 +229,53 @@ public class DocumentService {
         DocumentPersistenceService.VersionSnapshot snapshot =
                 persistenceService.getVersionSnapshot(documentId, versionId, userId, ipAddress);
         OffsetDateTime checkedAt = OffsetDateTime.now(ZoneOffset.UTC);
+        String requestId = CorrelationIdFilter.currentRequestId();
         boolean encryptionValid = false;
         String actualSha256 = null;
         String reason = null;
+        RuntimeException failureToRethrow = null;
         try {
             var result = storageService.download(snapshot.storagePath(), input ->
                     encryptionService.decrypt(input, snapshot.storagePath(), OutputStream.nullOutputStream()));
             encryptionValid = true;
             actualSha256 = result.sha256();
+        } catch (LegacyUnencryptedFileException ex) {
+            reason = "legacy_unencrypted_file";
+            log.warn("Integrity verification failed [requestId={}] for document={} version={}: legacy unencrypted file",
+                    requestId, documentId, versionId);
+            failureToRethrow = ex;
+        } catch (UnknownEncryptionKeyException ex) {
+            reason = "unknown_encryption_key";
+            log.error("Integrity verification failed [requestId={}] for document={} version={}: {}",
+                    requestId, documentId, versionId, ex.getMessage());
+            failureToRethrow = ex;
+        } catch (FileEncryptionException ex) {
+            reason = "decryption_failed";
+            log.warn("Integrity verification failed [requestId={}] for document={} version={}: {}",
+                    requestId, documentId, versionId, ex.getMessage(), ex);
+        } catch (StorageException ex) {
+            reason = switch (ex.getClientStatus()) {
+                case 404 -> "storage_not_found";
+                case 503 -> "storage_unavailable";
+                default -> "storage_error";
+            };
+            log.error("Integrity verification storage failure [requestId={}] for document={} version={}: clientStatus={}, upstreamStatus={}, upstreamMessage={}",
+                    requestId, documentId, versionId, ex.getClientStatus(), ex.getUpstreamStatus(), ex.getUpstreamMessage(), ex);
+            failureToRethrow = ex;
         } catch (RuntimeException | IOException ex) {
             reason = failureReason(ex);
+            log.error("Integrity verification failed [requestId={}] for document={} version={}: {}",
+                    requestId, documentId, versionId, ex.getClass().getSimpleName(), ex);
         }
         boolean valid = encryptionValid
                 && snapshot.sha256() != null
                 && snapshot.sha256().equalsIgnoreCase(actualSha256);
+
+        if (encryptionValid && !valid) {
+            reason = "hash_mismatch";
+            log.warn("Integrity verification hash mismatch [requestId={}] for document={} version={}: expectedSha256={}, actualSha256={}",
+                    requestId, documentId, versionId, snapshot.sha256(), actualSha256);
+        }
 
         Map<String, Object> details = baseSnapshotDetails(snapshot);
         details.put("valid", valid);
@@ -256,6 +292,9 @@ public class DocumentService {
                 : AuditService.Action.INTEGRITY_CHECK_FAILED;
         auditService.log(action, snapshot.userId(), snapshot.userEmail(),
                 "DOCUMENT", snapshot.documentId(), snapshot.caseId(), details, ipAddress);
+        if (failureToRethrow != null) {
+            throw failureToRethrow;
+        }
         return new VerifyIntegrityResponse(valid, encryptionValid,
                 snapshot.sha256(), actualSha256, checkedAt);
     }

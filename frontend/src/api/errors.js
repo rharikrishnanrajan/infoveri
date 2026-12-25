@@ -15,6 +15,7 @@ export class ApiError extends Error {
     this.name = 'ApiError'
     this.status = options.status ?? 0
     this.code = options.code ?? null
+    this.requestId = options.requestId ?? null
     this.fieldErrors = options.fieldErrors ?? []
     this.path = options.path ?? null
     this.network = options.network ?? false
@@ -49,6 +50,7 @@ export function toApiError(error) {
   return new ApiError(message, {
     status: response.status,
     code: typeof data.code === 'string' ? data.code : null,
+    requestId: typeof data.requestId === 'string' && data.requestId.trim() ? data.requestId.trim() : null,
     fieldErrors: Array.isArray(data.fieldErrors) ? data.fieldErrors : [],
     path: typeof data.path === 'string' ? data.path : null,
   })

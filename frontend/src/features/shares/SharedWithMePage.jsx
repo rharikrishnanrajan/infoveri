@@ -47,12 +47,12 @@ export default function SharedWithMePage() {
               </thead>
               <tbody className="divide-y divide-divider">
                 {shares.map((s) => (
-                  <tr key={s.id} className="hover:bg-surface-hover transition-colors">
+                  <tr key={s.shareId ?? s.id} className="hover:bg-surface-hover transition-colors">
                     <td className="px-3 py-3">
                       <p className="text-body text-text font-medium">{s.documentTitle}</p>
-                      <p className="text-small text-text-muted">{s.documentType}</p>
+                      <p className="text-small text-text-muted">{s.docType}</p>
                     </td>
-                    <td className="px-3 py-3 text-body text-text-muted">{s.sharedByName}</td>
+                    <td className="px-3 py-3 text-body text-text-muted">{s.sharedBy?.fullName ?? '—'}</td>
                     <td className="px-3 py-3 text-body text-text">{s.access}</td>
                     <td className="px-3 py-3 text-body text-text-muted">
                       {s.expiresAt ? new Date(s.expiresAt).toLocaleDateString() : '—'}

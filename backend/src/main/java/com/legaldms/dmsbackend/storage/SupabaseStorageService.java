@@ -186,11 +186,16 @@ public class SupabaseStorageService implements StorageService {
                                                       String responseBody,
                                                       Throwable cause) {
         ParsedSupabaseError parsed = parseSupabaseError(responseBody);
-        int effectiveStatus = parsed.innerStatus() != null && (parsed.innerStatus() == 413 || parsed.innerStatus() == 415)
+        int effectiveStatus = parsed.innerStatus() != null
+                && (parsed.innerStatus() == 404 || parsed.innerStatus() == 413 || parsed.innerStatus() == 415)
                 ? parsed.innerStatus()
                 : httpStatus;
         String upstreamMsg = parsed.summary() != null ? parsed.summary() : "HTTP " + httpStatus;
 
+        if (effectiveStatus == 404) {
+            return new StorageException("Storage object not found during " + operation, cause,
+                    404, "STORAGE_OBJECT_NOT_FOUND", httpStatus, upstreamMsg, false);
+        }
         if (effectiveStatus == 413) {
             return new StorageException("Storage rejected file as too large during " + operation, cause,
                     413, "FILE_TOO_LARGE", httpStatus, upstreamMsg, false);

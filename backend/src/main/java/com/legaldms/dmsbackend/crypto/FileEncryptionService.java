@@ -140,8 +140,11 @@ public class FileEncryptionService {
         }
 
         byte[] magic = readExact(encryptedIn, MAGIC.length);
-        if (magic == null || !Arrays.equals(magic, MAGIC)) {
-            throw new FileEncryptionException("Invalid or truncated IVE1 file");
+        if (magic == null) {
+            throw new FileEncryptionException("Truncated IVE1 file");
+        }
+        if (!Arrays.equals(magic, MAGIC)) {
+            throw new LegacyUnencryptedFileException("Legacy unencrypted file");
         }
         byte[] lengthBytes = readExact(encryptedIn, 4);
         if (lengthBytes == null) {
