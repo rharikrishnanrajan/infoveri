@@ -59,23 +59,27 @@ export default function DocumentDetailPage() {
     enabled: !!id,
   })
 
-  const { data: versions = [] } = useQuery({
+  const { data: versionsData } = useQuery({
     queryKey: ['document-versions', id],
     queryFn: () => listDocumentVersions(id),
     enabled: Boolean(id && document),
   })
 
-  const { data: comments = [] } = useQuery({
+  const { data: commentsData } = useQuery({
     queryKey: ['document-comments', id],
     queryFn: () => listDocumentComments(id),
     enabled: Boolean(id && document),
   })
 
-  const { data: shares = [] } = useQuery({
+  const { data: sharesData } = useQuery({
     queryKey: ['document-shares', id],
     queryFn: () => listDocumentShares(id),
     enabled: Boolean(id && document?.permissions?.canManageShares),
   })
+
+  const versions = Array.isArray(versionsData) ? versionsData : (versionsData?.content ?? [])
+  const comments = Array.isArray(commentsData) ? commentsData : (commentsData?.content ?? [])
+  const shares = Array.isArray(sharesData) ? sharesData : (sharesData?.content ?? [])
 
   const version = document?.currentVersion ?? null
   const versionId = version?.id ?? null

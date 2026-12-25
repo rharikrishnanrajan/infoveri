@@ -190,4 +190,33 @@ describe('DocumentDetailPage', () => {
       expect(alert).not.toHaveTextContent(new RegExp(rawServerSecret))
     },
   )
+
+  it('renders paged comments from PageResponse without crashing', async () => {
+    server.use(
+      http.get('/api/documents/:id/comments', () =>
+        HttpResponse.json({
+          content: [
+            {
+              id: 'aaaaaaaa-bbbb-4ccc-8ddd-000000000001',
+              documentId: DOC_ID,
+              body: 'Reviewed and cleared for filing.',
+              author: { id: MOCK_IDS.USERS.admin, fullName: 'A. Sharma' },
+              createdAt: '2026-12-25T09:30:00Z',
+            },
+          ],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1,
+        }),
+      ),
+    )
+
+    signIn(MOCK_IDS.USERS.admin)
+    renderDocumentDetail()
+
+    await screen.findByRole('heading', { name: 'FIR-2026-0148' })
+    await screen.findByText('Reviewed and cleared for filing.')
+    expect(screen.getByText(/A\. Sharma/)).toBeInTheDocument()
+  })
 })

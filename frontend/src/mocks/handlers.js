@@ -755,7 +755,13 @@ export const handlers = [
     if (!document || !canAccessDocument(user, document)) {
       return notFound(request, 'Document not found')
     }
-    return HttpResponse.json([])
+    return HttpResponse.json({
+      content: [],
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0,
+    })
   }),
 
   http.get(`${API}/documents/:id/shares`, ({ request, params }) => {
