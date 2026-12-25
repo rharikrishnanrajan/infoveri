@@ -3,6 +3,7 @@ package com.legaldms.dmsbackend.config;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -12,6 +13,7 @@ class StartupSecretValidatorTest {
 
     private static final String VALID_JWT = Base64.getEncoder().encodeToString(new byte[32]);
     private static final String VALID_ENCRYPTION_KEY = Base64.getEncoder().encodeToString(new byte[32]);
+    private static final String VALID_SB_SECRET = "sb_secret_test_key_value";
 
     @Test
     void acceptsWellFormedSecrets() {
@@ -71,15 +73,89 @@ class StartupSecretValidatorTest {
     }
 
     @Test
-    void rejectsPublishableSupabaseKey() {
+    void rejectsEmptySupabaseSecretKey() {
         MockEnvironment environment = validEnvironment();
-        environment.setProperty("supabase.secret-key", "sb_publishable_not_a_secret_key");
+        environment.setProperty("supabase.secret-key", "   ");
 
         StartupSecretValidator validator = new StartupSecretValidator(environment);
 
         assertThatThrownBy(validator::afterPropertiesSet)
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("secret key");
+                .hasMessageContaining("SUPABASE_SECRET_KEY");
+    }
+
+    @Test
+    void rejectsPublishableSupabaseKeyWithoutPrintingKey() {
+        String key = "sb_publishable_not_a_secret_key";
+        MockEnvironment environment = validEnvironment();
+        environment.setProperty("supabase.secret-key", key);
+
+        StartupSecretValidator validator = new StartupSecretValidator(environment);
+
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("secret key")
+                .hasMessageNotContaining(key);
+    }
+
+    @Test
+    void rejectsNonSecretNonJwtSupabaseKeyWithoutPrintingKey() {
+        String key = "random-invalid-supabase-key";
+        MockEnvironment environment = validEnvironment();
+        environment.setProperty("supabase.secret-key", key);
+
+        StartupSecretValidator validator = new StartupSecretValidator(environment);
+
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("sb_secret_")
+                .hasMessageNotContaining(key);
+    }
+
+    @Test
+    void rejectsLegacyJwtWithoutServiceRoleWithoutPrintingKey() {
+        String anonJwt = legacyJwt("{\"role\":\"anon\"}");
+        MockEnvironment environment = validEnvironment();
+        environment.setProperty("supabase.secret-key", anonJwt);
+
+        StartupSecretValidator validator = new StartupSecretValidator(environment);
+
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("service_role")
+                .hasMessageNotContaining(anonJwt);
+    }
+
+    @Test
+    void rejectsMalformedLegacyJwtWithoutPrintingKey() {
+        String malformedJwt = "eyJhbGciOiJIUzI1NiJ9.not-valid-json!.sig";
+        MockEnvironment environment = validEnvironment();
+        environment.setProperty("supabase.secret-key", malformedJwt);
+
+        StartupSecretValidator validator = new StartupSecretValidator(environment);
+
+        assertThatThrownBy(validator::afterPropertiesSet)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("service_role")
+                .hasMessageNotContaining(malformedJwt);
+    }
+
+    @Test
+    void acceptsLegacyJwtWithServiceRole() {
+        MockEnvironment environment = validEnvironment();
+        environment.setProperty("supabase.secret-key", legacyJwt("{\"role\":\"service_role\"}"));
+
+        StartupSecretValidator validator = new StartupSecretValidator(environment);
+
+        assertThatCode(validator::afterPropertiesSet).doesNotThrowAnyException();
+    }
+
+    private static String legacyJwt(String jsonPayload) {
+        String header = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"alg\":\"HS256\"}".getBytes(StandardCharsets.UTF_8));
+        String payload = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(jsonPayload.getBytes(StandardCharsets.UTF_8));
+        return header + "." + payload + ".signature";
     }
 
     private MockEnvironment validEnvironment() {
@@ -88,7 +164,7 @@ class StartupSecretValidatorTest {
                 .withProperty("spring.datasource.username", "test")
                 .withProperty("spring.datasource.password", "test")
                 .withProperty("supabase.url", "https://example.invalid")
-                .withProperty("supabase.secret-key", "test")
+                .withProperty("supabase.secret-key", VALID_SB_SECRET)
                 .withProperty("supabase.bucket", "documents")
                 .withProperty("app.cors.allowed-origins", "http://localhost:5173")
                 .withProperty("app.frontend-url", "http://localhost:5173")

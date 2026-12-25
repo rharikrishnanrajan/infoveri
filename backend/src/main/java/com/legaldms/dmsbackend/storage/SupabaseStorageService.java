@@ -1,7 +1,6 @@
 package com.legaldms.dmsbackend.storage;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.legaldms.dmsbackend.config.SupabaseKeyValidator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
@@ -29,7 +28,6 @@ import java.time.Duration;
 @Service
 public class SupabaseStorageService implements StorageService {
 
-    private static final Logger log = LoggerFactory.getLogger(SupabaseStorageService.class);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final int MAX_UPSTREAM_MESSAGE_LENGTH = 240;
 
@@ -44,19 +42,13 @@ public class SupabaseStorageService implements StorageService {
         if (supabaseUrl == null || supabaseUrl.isBlank()) {
             throw new IllegalStateException("Supabase URL is not configured");
         }
-        if (secretKey == null || secretKey.isBlank()) {
-            throw new IllegalStateException("Supabase secret key is not configured");
-        }
+        String trimmedKey = SupabaseKeyValidator.validateSecretKey(secretKey);
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalStateException("Supabase bucket is not configured");
         }
         String url = supabaseUrl.trim();
         while (url.endsWith("/")) {
             url = url.substring(0, url.length() - 1);
-        }
-        String trimmedKey = secretKey.trim();
-        if (trimmedKey.startsWith("sb_publishable_")) {
-            log.error("SUPABASE_SECRET_KEY starts with 'sb_publishable_'; server-side storage operations require an 'sb_secret_' key");
         }
 
         this.baseUrl = url;
