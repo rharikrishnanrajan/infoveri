@@ -7,16 +7,22 @@ const API_URL = 'http://localhost:8080';
 const UI_URL = 'http://localhost:5173';
 const ADMIN_ID = '50e05d11-32c5-4c09-a793-cf30d1f1e305';
 
-function loadEnv(): Record<string, string> {
+function loadEnv(): Record<string, string | undefined> {
+  const result: Record<string, string | undefined> = { ...process.env };
   const envPath = path.resolve(__dirname, '..', '.env');
+  if (!fs.existsSync(envPath)) {
+    return result;
+  }
   const lines = fs.readFileSync(envPath, 'utf-8').split(/\r?\n/);
-  const result: Record<string, string> = {};
   for (const raw of lines) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
     const idx = line.indexOf('=');
     if (idx > 0) {
-      result[line.slice(0, idx)] = line.slice(idx + 1);
+      const key = line.slice(0, idx);
+      if (result[key] === undefined) {
+        result[key] = line.slice(idx + 1);
+      }
     }
   }
   return result;
@@ -48,7 +54,8 @@ test.describe('Backend & UI E2E flows (Audit, Reset Password, Document Upload)',
 
   test.beforeAll(() => {
     const env = loadEnv();
-    adminToken = mintJwt(ADMIN_ID, 'ADMIN', env.JWT_SECRET);
+    test.skip(!env.JWT_SECRET?.trim(), 'Skipping backend E2E tests: JWT_SECRET is not set and .env file is missing');
+    adminToken = mintJwt(ADMIN_ID, 'ADMIN', env.JWT_SECRET!);
     adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       'Content-Type': 'application/json',
